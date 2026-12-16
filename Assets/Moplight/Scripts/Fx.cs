@@ -2,7 +2,7 @@ using UnityEngine;
 
 public static class Fx
 {
-    static ParticleSystem dust, sparkle, bubbles;
+    static ParticleSystem dust, sparkle, suds, steam, burnt;
 
     static ParticleSystem Make(string name, Color a, Color b, float size, float speed, float life, float gravity, string material)
     {
@@ -39,7 +39,9 @@ public static class Fx
         if (dust) return;
         dust = Make("FX Dust", new Color(0.9f, 0.88f, 1f, 0.7f), new Color(0.75f, 0.72f, 0.85f, 0.5f), 0.4f, 1.8f, 0.5f, -0.05f, "M_Soft");
         sparkle = Make("FX Sparkle", new Color(1f, 0.95f, 0.6f), new Color(0.7f, 1f, 1f), 0.32f, 4f, 0.8f, -0.15f, "M_Star");
-        bubbles = Make("FX Bubbles", new Color(0.85f, 0.97f, 1f, 0.8f), new Color(1f, 0.85f, 1f, 0.7f), 0.35f, 1.6f, 1.2f, -0.25f, "M_Soft");
+        suds = Make("FX Suds", new Color(0.9f, 0.98f, 1f, 0.9f), new Color(0.7f, 0.95f, 1f, 0.8f), 0.28f, 1.8f, 0.7f, 0.1f, "M_Soft");
+        steam = Make("FX Steam", new Color(1f, 1f, 1f, 0.22f), new Color(0.9f, 0.9f, 1f, 0.12f), 0.5f, 0.7f, 1f, -0.12f, "M_Soft");
+        burnt = Make("FX Burnt", new Color(0.35f, 0.28f, 0.3f, 0.8f), new Color(0.6f, 0.5f, 0.5f, 0.6f), 0.9f, 2.2f, 1f, -0.1f, "M_Soft");
     }
 
     static void Emit(ParticleSystem ps, Vector3 at, int count)
@@ -50,5 +52,7 @@ public static class Fx
 
     public static void Dust(Vector3 at, int count = 8) { Ensure(); Emit(dust, at, count); }
     public static void Sparkle(Vector3 at, int count = 18) { Ensure(); Emit(sparkle, at, count); }
-    public static void Bubbles(Vector3 at) { Ensure(); Emit(bubbles, at, 16); }
+    public static void Suds(Vector3 at, int count) { Ensure(); Emit(suds, at, count); }
+    public static void Steam(Vector3 at, int count) { Ensure(); Emit(steam, at, count); }
+    public static void Burnt(Vector3 at) { Ensure(); Emit(burnt, at, 26); }
 }
