@@ -1,18 +1,23 @@
 # Moplight
 
-Top-down cleaning game in Unity. It's closing time at a neon diner and the boss shows up in 90 seconds. Wipe the tables, mop the spills, carry the dishes to the sink, take the trash out and put the chairs up before the clock runs out.
+You're Crumbs, the bun who mops a night diner. You get 60 seconds to take out the trash, clear the tables, scrub the plates and flip the last pancakes before the shift ends.
 
-Every night the diner is messier. Clear the whole closing list to unlock the next one, ten nights in total. Leftover seconds add to your score, and each night gets up to three stars.
+Before clocking in you punch ten points on your time card. Put them where you're slow: tying bags, dumping them, clearing tables, dishes or cooking. The dumpster is across the street, a bag cuts your speed in half, and there are cars. Ten nights, more work and more traffic each time.
+
+It's a remake of *No Time To Do*, a game I made with two teammates for the Latin American Game Jam 2026. The 60 seconds and the skill points come from there. The code, the diner and the art are new.
 
 ## Controls
 
-- WASD, arrows or left stick: move
-- E, Space or gamepad A: clean, pick up, drop off (hold it for wiping and mopping)
-- Esc or Start: pause
+| | Keyboard | Gamepad |
+|---|---|---|
+| Move | WASD / arrows | Left stick |
+| Use (hold for bags and tables) | E or Space | A |
+| Scrub plates | Mouse, hold left click | Left stick |
+| Leave the sink or griddle | Q | B |
+| Pause | Esc | Start |
 
-Dishes go to the sink and trash bags go in the green bin by the back door. You can only carry one thing at a time.
+## Run it
 
-## Running it
+Unity 6000.3.15f1, URP. Open `Assets/Moplight/Scenes/Diner.unity` and press Play.
 
-Unity 6000.3.15f1 (URP). Open `Assets/Moplight/Scenes/Diner.unity` and press Play.
-`Moplight > Build Scene` rebuilds the diner and `Moplight > Build Windows` makes a build. The tests cover how much work each night has, stars and scoring.
+`Moplight > Build Scene` puts the diner together again from code and `Moplight > Build Windows` makes the build. Job counts, skill points and scoring live in `Scripts/Core` and have tests.
