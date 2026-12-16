@@ -1,66 +1,78 @@
 using UnityEngine;
 
-public enum ChoreKind { Wipe, Mop, Dishes, Trash, Chair }
+public enum Job { Collect, TakeOut, Tidy, Dishes, Cook }
 
 public static class Shift
 {
-    public const float RoundTime = 90f;
-    public const int MaxNight = 10;
+    public const float RoundTime = 60f;
+    public const int MaxNight = 10, JobCount = 5, GrimePerPlate = 3, SidesPerPancake = 2;
+    public const float NeedleTime = 2.2f, GoldenCenter = 0.7f;
 
-    public static int Count(ChoreKind kind, int night)
+    public static int Count(Job job, int night)
     {
         night = Mathf.Clamp(night, 1, MaxNight);
-        return kind switch
+        return job switch
         {
-            ChoreKind.Wipe => Mathf.Min(1 + night, 6),
-            ChoreKind.Mop => Mathf.Min(night, 5),
-            ChoreKind.Dishes => Mathf.Min(1 + night / 2, 5),
-            ChoreKind.Trash => Mathf.Min(1 + night / 3, 3),
-            _ => Mathf.Min(2 + night, 8)
+            Job.Collect or Job.TakeOut => night >= 4 ? 2 : 1,
+            Job.Tidy => Mathf.Min(1 + (night + 1) / 2, 5),
+            Job.Dishes => 1 + (night - 1) / 4,
+            _ => night >= 6 ? 2 : 1
         };
     }
 
     public static int Total(int night)
     {
         int sum = 0;
-        foreach (ChoreKind k in System.Enum.GetValues(typeof(ChoreKind))) sum += Count(k, night);
+        for (int i = 0; i < JobCount; i++) sum += Count((Job)i, night);
         return sum;
     }
 
-    public static float HoldTime(ChoreKind kind) => kind switch
+    public static int Cars(int night) => night >= 8 ? 4 : night >= 4 ? 3 : 2;
+
+    public static bool TrashHurts(Job job) => job is Job.Tidy or Job.Cook;
+
+    public static int Effective(Job job, int level, bool carryingTrash) => carryingTrash && TrashHurts(job) ? level / 2 : level;
+
+    public static float HoldTime(Job job, int level) => job switch
     {
-        ChoreKind.Wipe => 0.9f,
-        ChoreKind.Mop => 1.3f,
+        Job.Collect => 2.4f - 0.36f * level,
+        Job.TakeOut => 2f - 0.3f * level,
+        Job.Tidy => 4f - 0.55f * level,
         _ => 0f
     };
 
-    public static bool Carried(ChoreKind kind) => kind is ChoreKind.Dishes or ChoreKind.Trash;
+    public static int Scrubs(int level) => 12 - 2 * level;
+
+    public static float GoldenWidth(int level) => 0.1f + 0.04f * level;
+
+    public static bool IsGolden(float needle, int level) => Mathf.Abs(needle - GoldenCenter) <= GoldenWidth(level) * 0.5f;
+
+    public static bool IsBurnt(float needle, int level) => needle > GoldenCenter + GoldenWidth(level) * 0.5f;
 
     public static int Stars(int done, int total)
     {
-        if (total <= 0 || done >= total) return 3;
+        if (done >= total) return 3;
         float p = done / (float)total;
         return p >= 0.75f ? 2 : p >= 0.5f ? 1 : 0;
     }
 
-    public static int Score(int done, float timeLeft, bool allDone) =>
-        done * 100 + (allDone ? Mathf.CeilToInt(Mathf.Max(0f, timeLeft)) * 20 : 0);
+    public static int Score(int done, int total, float timeLeft) =>
+        done * 100 + (done >= total ? Mathf.CeilToInt(Mathf.Max(0f, timeLeft)) * 20 : 0);
 
-    public static string Label(ChoreKind kind) => kind switch
+    public static string Title(Job job) => job switch
     {
-        ChoreKind.Wipe => "Wipe tables",
-        ChoreKind.Mop => "Mop spills",
-        ChoreKind.Dishes => "Dishes to sink",
-        ChoreKind.Trash => "Trash out",
-        _ => "Chairs up"
+        Job.Collect => "COLLECT",
+        Job.TakeOut => "TAKE OUT",
+        Job.Tidy => "TIDY",
+        Job.Dishes => "DISHES",
+        _ => "COOK"
     };
 
-    public static string Verb(ChoreKind kind) => kind switch
+    public static string Effect(Job job, int level) => job switch
     {
-        ChoreKind.Wipe => "WIPE",
-        ChoreKind.Mop => "MOP",
-        ChoreKind.Dishes => "PICK UP DISHES",
-        ChoreKind.Trash => "PICK UP TRASH",
-        _ => "CHAIR UP"
+        Job.Dishes => $"{Scrubs(level)} scrubs per stain",
+        Job.Cook => $"golden zone {Mathf.RoundToInt(GoldenWidth(level) * 100f)}%",
+        Job.Tidy => $"{HoldTime(job, level):0.0} s per table",
+        _ => $"{HoldTime(job, level):0.0} s per bag"
     };
 }
