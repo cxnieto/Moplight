@@ -1,5 +1,5 @@
 MOPLIGHT
-Design, programming and art: Christian Xavier Nieto
+A game by Christian Xavier Nieto
 
 3D models: made in Blender for this game
 Sprites, interface, logo and icon: made for this game
