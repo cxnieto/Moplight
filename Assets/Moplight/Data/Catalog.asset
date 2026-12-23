@@ -1,0 +1,79 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d409d731609cf22428fa8600527784d0, type: 3}
+  m_Name: Catalog
+  m_EditorClassIdentifier: Moplight.Game::Catalog
+  venues:
+  - {fileID: 11400000, guid: b58284bee422ce04d85b884f3d27ab81, type: 2}
+  - {fileID: 11400000, guid: db218281ffc642f4fa0f2fcf463fe2ce, type: 2}
+  - {fileID: 11400000, guid: 96ffb972ad04e23459389d341e1f08f9, type: 2}
+  - {fileID: 11400000, guid: 94598c3aa0feedf4da22cd1087ac4340, type: 2}
+  - {fileID: 11400000, guid: cbb2bf5cd28e7064f922a8f0116f0f98, type: 2}
+  heroes:
+  - Key: crumbs
+    Name: Crumbs
+    Text: One more point on the card
+    Stars: 0
+  - Key: kernel
+    Name: Kernel
+    Text: Walks 8% faster
+    Stars: 8
+  - Key: nori
+    Name: Nori
+    Text: Finishes held jobs 15% sooner
+    Stars: 20
+  - Key: scoop
+    Name: Scoop
+    Text: Never slips
+    Stars: 35
+  - Key: donna
+    Name: Donna
+    Text: Gets 25% more in tips
+    Stars: 52
+  - Key: tako
+    Name: Tako
+    Text: Starts with 4 more seconds
+    Stars: 70
+  sheets:
+  - {fileID: 2800000, guid: cfaa2df14bfd7ab46b1eb74e6094b360, type: 3}
+  - {fileID: 2800000, guid: 8f77838cb9cdf3446af572b357ac6175, type: 3}
+  - {fileID: 2800000, guid: a583fb379d0ff8b4a85dc27cf0f2078a, type: 3}
+  - {fileID: 2800000, guid: 04559f725f37d0a4780610d6d583c101, type: 3}
+  - {fileID: 2800000, guid: 08dacf75df96f1c4aa4292c22b4d6b41, type: 3}
+  - {fileID: 2800000, guid: 3b8c2478b34425d4499964e82e21f3d2, type: 3}
+  inspector: {fileID: 2800000, guid: 22294750fb0430944bdb465159763309, type: 3}
+  gear:
+  - Name: Soft shoes
+    Text: Walk 5% faster
+    Price: 80
+  - Name: Good gloves
+    Text: Held jobs take 7% less
+    Price: 80
+  - Name: Wall clock
+    Text: Start with 2 more seconds
+    Price: 120
+  - Name: Neat writing
+    Text: One more point on the card
+    Price: 150
+  - Name: Rubber soles
+    Text: Slip half as long
+    Price: 50
+  - Name: Strong back
+    Text: Bags and crates slow you less
+    Price: 100
+  - Name: Tip jar
+    Text: Get 10% more in tips
+    Price: 60
+  - Name: Loud whistle
+    Text: Traffic goes 8% slower
+    Price: 70
+  menuSong: {fileID: 8300000, guid: 71e574db7249ec1409fd4aa6cf9c7f89, type: 3}

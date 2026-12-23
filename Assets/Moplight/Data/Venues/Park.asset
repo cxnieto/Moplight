@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0a9d107ec1466234ab9e0cbf707dbc00, type: 3}
+  m_Name: Park
+  m_EditorClassIdentifier: Moplight.Game::VenueCard
+  scene: Park
+  title: Night Park
+  text: A food truck, five picnic tables and mice. Look out for the bikes.
+  hit: Hit by a bike!
+  picture: {fileID: 2800000, guid: 36fcae4bf59d13b4d8c622a3dc64fd4d, type: 3}
+  song: {fileID: 8300000, guid: 0a2c5605802f14443973038c20c49161, type: 3}
+  sky: {r: 0.2901961, g: 0.37254903, b: 0.5254902, a: 1}
+  equator: {r: 0.20784314, g: 0.3137255, b: 0.41568628, a: 1}
+  ground: {r: 0.12156863, g: 0.22745098, b: 0.20392157, a: 1}
+  backdrop: {r: 0.05490196, g: 0.10980392, b: 0.16470589, a: 1}
+  moon: {r: 0.6627451, g: 0.76862746, b: 1, a: 1}
+  moonPower: 0.95
+  nights:
+  - jobs: 0000000001000000020000000800000004000000
+  - jobs: 0000000001000000080000000700000009000000
+  - jobs: 0200000008000000070000000400000009000000
+  - jobs: 0000000001000000080000000b00000009000000
+  - jobs: 0200000008000000070000000b00000004000000
+  - jobs: 000000000100000002000000080000000b000000
