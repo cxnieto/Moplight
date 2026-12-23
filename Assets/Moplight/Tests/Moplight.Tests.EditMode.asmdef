@@ -2,6 +2,7 @@
     "name": "Moplight.Tests.EditMode",
     "references": [
         "Moplight.Core",
+        "Moplight.Game",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
