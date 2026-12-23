@@ -4,7 +4,7 @@ A game by Christian Xavier Nieto
 3D models: made in Blender for this game
 Sprites, interface, logo and icon: made for this game
 Based on No Time To Do (Latin American Game Jam 2026), by a team of three
-Sound effects: synthesized in code
+Music and sound effects: made for this game, synthesized in code
 
 Fonts
 Lilita One - Juan Montoreano - SIL Open Font License 1.1
