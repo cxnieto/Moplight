@@ -1,218 +1,222 @@
+using System.Collections;
+using System.Linq;
+using Mop.Core;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
+using UnityEngine.SceneManagement;
 
+public enum Mode { Story, Endless, Daily }
+
+/// Runs a shift from the time card to the receipt.
 public class ShiftGame : MonoBehaviour
 {
-    enum State { Menu, Card, Countdown, Floor, Sink, Griddle, Paused, Results }
+    enum State { Loading, Menu, Card, Countdown, Floor, Sink, Griddle, Paused, Results }
 
-    const float Reach = 1.75f;
-
-    public Crumbs crumbs;
-    public CamRig rig;
-    public Spot[] spots;
-    public SinkStage sink;
-    public GriddleStage griddle;
-    public Traffic traffic;
-    public Transform spawn;
+    [SerializeField] Catalog catalog;
+    [SerializeField] Crumbs[] people;
+    [SerializeField] Inspector inspector;
+    [SerializeField] CamRig rig;
+    [SerializeField] SinkStage sink;
+    [SerializeField] GriddleStage griddle;
 
     State state, pausedFrom;
     Screens ui;
-    TimeCard card;
-    readonly int[] goal = new int[Shift.JobCount], made = new int[Shift.JobCount];
-    int night, unlocked, best, done, total;
-    float timeLeft, countdown, banner;
-    int lastTick;
-    Spot near, bagSpot;
+    Worker[] workers;
+    readonly int[] made = new int[5];
+    float left, countdown, banner;
+    int lastTick, done, score, seed, wins;
+    string dailyHero;
+
+    public Catalog Catalog => catalog;
+    public Venue Venue { get; private set; }
+    public Plan Plan { get; private set; }
+    public Mode Mode { get; private set; }
+    public bool Together { get => Controls.Together; set => Controls.Together = value; }
+    public int Round { get; private set; }
+    public int Score => score + Nights.Score(done, 999, 0f);
+    public string Hero => Mode == Mode.Daily && dailyHero != null ? dailyHero : Save.Me.hero;
+    public static int Today => System.DateTime.Now.Year * 10000 + System.DateTime.Now.Month * 100 + System.DateTime.Now.Day;
+
+    /// Pressing Play with a place open brings the rest of the game along.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot() { if (!FindAnyObjectByType<ShiftGame>() && FindAnyObjectByType<Venue>()) SceneManager.LoadScene("Game", LoadSceneMode.Additive); }
 
     void Awake()
     {
         Time.timeScale = 1f;
+        catalog.Use();
         Sfx.Init();
-        unlocked = Mathf.Clamp(PlayerPrefs.GetInt("Moplight.NightV2", 1), 1, Shift.MaxNight);
-        best = PlayerPrefs.GetInt("Moplight.BestV2", 0);
-        card = TimeCard.Load(PlayerPrefs.GetString("Moplight.Card", ""));
-        night = unlocked;
+        workers = people.Select((c, i) => { c.Player = i; return new Worker(this, c); }).ToArray();
         if (!FindAnyObjectByType<EventSystem>()) new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
-        ui = new Screens(new Ui(), new Screens.Actions
-        {
-            Start = OpenCard,
-            Night = () => { night = night >= unlocked ? 1 : night + 1; RefreshMenu(); },
-            Volume = () => { Sfx.Volume = Sfx.Volume > 0.99f ? 0f : Mathf.Round((Sfx.Volume + 0.2f) * 5f) / 5f; RefreshMenu(); },
-            Quit = Quit,
-            SetLevel = SetLevel,
-            ClearCard = () => { card.Clear(); RefreshCard(); },
-            Punch = Punch,
-            Resume = Resume,
-            Retry = OpenCard,
-            Menu = OpenMenu,
-            Next = () => { night = Mathf.Min(night + 1, Shift.MaxNight); OpenCard(); }
-        });
+        ui = new Screens(this, new Ui());
     }
 
-    void Start() => OpenMenu();
-
-    void OpenMenu()
+    IEnumerator Start()
     {
+        SceneManager.SetActiveScene(gameObject.scene);
+        Venue = FindAnyObjectByType<Venue>();
+        if (Venue) Venue.Light(); else yield return Travel(Save.Me.Reached / Nights.PerVenue);
+        Menu();
+    }
+
+    IEnumerator Travel(int venue)
+    {
+        state = State.Loading;
+        ui.Veil(true);
+        if (Venue) { var old = Venue.gameObject.scene; Venue = null; yield return SceneManager.UnloadSceneAsync(old); }
+        yield return SceneManager.LoadSceneAsync(catalog.venues[venue].scene, LoadSceneMode.Additive);
+        Venue = FindAnyObjectByType<Venue>();
+        Venue.Light();
+        ui.Veil(false);
+    }
+
+    // ---- menus --------------------------------------------------------------------------------------
+
+    public void Menu()
+    {
+        StopAllCoroutines();
+        ui.Veil(false);
         Time.timeScale = 1f;
         state = State.Menu;
-        crumbs.CanMove = false;
-        Dress(Mathf.Max(night, 5));
-        crumbs.Place(new Vector3(1.2f, 0f, -0.4f));
-        crumbs.SetTrash(false);
+        Mode = Mode.Story;
+        int v = System.Array.IndexOf(catalog.venues, Venue.Card);
+        Plan = Nights.Story(v, 3);
+        Venue.Dress(Plan, true);
+        Cast(false);
         rig.Cut(null);
         rig.follow = false;
-        RefreshMenu();
-        Show(ui.Menu);
-        Sfx.Music(0.85f);
+        Sfx.Song(catalog.menuSong, 1f);
+        Cursor.visible = true;
+        ui.Title();
     }
 
-    void RefreshMenu()
+    /// Everybody in their clothes and at the door.
+    void Cast(bool working)
     {
-        ui.NightButton.text = $"NIGHT {night}";
-        ui.VolumeButton.text = $"VOLUME {Mathf.RoundToInt(Sfx.Volume * 100f)}%";
-        ui.Best.text = best > 0 ? $"Best shift: {best}" : "First shift tonight";
+        for (int i = 0; i < people.Length; i++)
+        {
+            people[i].gameObject.SetActive(i == 0 || Together && working);
+            string who = i == 0 ? Hero : Other();
+            people[i].Doll.Wear(catalog.Sheet(who));
+            people[i].Place(working ? Venue.Spawn(i) : new Vector3(1.2f, 0f, -0.4f));
+            people[i].Take(Hands.None);
+            people[i].CanMove = false;
+            people[i].Pace = Save.Me.Speed;
+            workers[i].Reset();
+        }
+        rig.second = Together && working ? people[1].transform : null;
+        inspector.gameObject.SetActive(false);
     }
 
-    void OpenCard()
+    string Other() { int i = System.Array.FindIndex(Heroes.All, h => h.Key == Save.Me.hero); return Heroes.All[(i + 1) % Heroes.All.Length].Key; }
+
+    public void Story(int venue, int night) { Mode = Mode.Story; Go(Nights.Story(venue, night)); }
+
+    public void Endless(int venue)
     {
+        Mode = Mode.Endless;
+        Round = 0;
+        score = 0;
+        seed = Random.Range(1, 99999);
+        left = 0f;
+        Go(Nights.Round(venue, 0, (uint)seed));
+    }
+
+    public void Daily()
+    {
+        Mode = Mode.Daily;
+        Together = false;
+        Go(Nights.Daily(Today, out dailyHero));
+    }
+
+    public void Again() { if (Mode == Mode.Endless) Endless(Plan.venue); else Go(Plan); }
+    public void Next() => Story(Plan.step + 1 < Nights.Total ? (Plan.step + 1) / Nights.PerVenue : 0, (Plan.step + 1) % Nights.PerVenue);
+
+    void Go(Plan p)
+    {
+        Plan = p;
         Time.timeScale = 1f;
+        StartCoroutine(Load());
+
+        IEnumerator Load()
+        {
+            if (Venue.Card != catalog.venues[p.venue]) yield return Travel(p.venue);
+            Punchcard();
+        }
+    }
+
+    void Punchcard()
+    {
         state = State.Card;
-        crumbs.CanMove = false;
-        crumbs.SetTrash(false);
-        crumbs.Place(spawn.position);
+        if (Mode != Mode.Endless || Round == 0) score = 0;
+        done = 0;
+        System.Array.Clear(made, 0, 5);
+        Save.Card.Fit(Plan, Save.Me.Points);
+        Venue.Dress(Plan, true);
+        Venue.Traffic.Pace = Save.Me.Traffic;
+        Cast(true);
         rig.Cut(null);
         rig.follow = true;
-        Dress(night);
-        ui.CardNight.text = $"Night {night}: {goal[0]} bag{(goal[0] > 1 ? "s" : "")}, {goal[2]} tables, {goal[3]} plate{(goal[3] > 1 ? "s" : "")}, {goal[4]} pancake{(goal[4] > 1 ? "s" : "")}. Punch ten points.";
-        RefreshCard();
-        Show(ui.Card);
-        Sfx.Music(0.85f);
+        Cursor.visible = true;
+        Sfx.Song(Venue.Card.song, 0.85f);
+        ui.Card();
     }
 
-    void SetLevel(Job job, int level)
+    public void Punch()
     {
-        int before = card[job];
-        card.Set(job, level);
-        if (card[job] == before) Sfx.Tick();
-        else Sfx.Stamp();
-        RefreshCard();
-    }
-
-    void RefreshCard()
-    {
-        for (int i = 0; i < Shift.JobCount; i++) ui.Rows[i].Show(card[(Job)i], Shift.Effect((Job)i, card[(Job)i]));
-        ui.PointsLeft.text = card.Left.ToString();
-        ui.PointsLeft.color = card.Left > 0 ? Ui.Mustard : Ui.Paper;
-        ui.PunchIn.interactable = card.Left == 0;
-    }
-
-    void Dress(int forNight)
-    {
-        done = total = 0;
-        for (int i = 0; i < Shift.JobCount; i++)
-        {
-            var job = (Job)i;
-            goal[i] = Shift.Count(job, forNight);
-            made[i] = 0;
-            total += goal[i];
-            var pool = System.Array.FindAll(spots, s => s.job == job);
-            for (int k = pool.Length - 1; k > 0; k--)
-            {
-                int j = Random.Range(0, k + 1);
-                (pool[k], pool[j]) = (pool[j], pool[k]);
-            }
-            for (int k = 0; k < pool.Length; k++) pool[k].SetActive(k < goal[i] && job != Job.TakeOut);
-            ui.Tickets[i].Clear();
-        }
-        bagSpot = near = null;
-        traffic.Open(Shift.Cars(forNight));
-    }
-
-    void Punch()
-    {
-        PlayerPrefs.SetString("Moplight.Card", card.Save());
-        timeLeft = Shift.RoundTime;
+        Save.Write();
+        left = (Mode == Mode.Endless && Round > 0 ? left + 24f : Nights.Time) + (Round == 0 || Mode != Mode.Endless ? Save.Me.Extra : 0f) + (PlayerPrefs.GetInt("Moplight.Calm", 0) == 1 ? 25f : 0f);
         countdown = 3f;
         lastTick = 4;
         banner = 0f;
-        ui.HudNight.text = $"NIGHT {night}";
+        foreach (var m in Venue.Mice) m.Escape = Jobs.Escape(Save.Card[Job.Critters]);
+        if (Plan.inspector) inspector.Begin(catalog.inspector, Venue.Post);
         state = State.Countdown;
-        Show(ui.Hud);
-        RefreshHud();
+        Cursor.visible = false;
         Sfx.Stamp();
+        ui.StartHud();
+        Refresh();
     }
 
-    void Resume()
+    public void Pause()
+    {
+        pausedFrom = state;
+        state = State.Paused;
+        Time.timeScale = 0f;
+        Cursor.visible = true;
+        ui.Pause();
+    }
+
+    public void Resume()
     {
         Time.timeScale = 1f;
         state = pausedFrom;
-        Show(ui.Hud);
+        Cursor.visible = state == State.Sink;
+        ui.Close();
     }
 
-    void Show(RectTransform screen)
-    {
-        ui.Show(screen);
-        Cursor.visible = screen != ui.Hud || state == State.Sink;
-    }
-
-    void Finish()
-    {
-        state = State.Results;
-        crumbs.CanMove = false;
-        rig.Cut(null);
-        bool clean = done >= total;
-        int score = Shift.Score(done, total, timeLeft), stars = Shift.Stars(done, total);
-        bool record = score > best;
-        if (record) PlayerPrefs.SetInt("Moplight.BestV2", best = score);
-        bool opened = clean && night == unlocked && unlocked < Shift.MaxNight;
-        if (opened) PlayerPrefs.SetInt("Moplight.NightV2", ++unlocked);
-        PlayerPrefs.Save();
-
-        ui.ResultTitle.text = clean ? "SPOTLESS!" : "SHIFT OVER";
-        ui.ResultNight.text = $"Night {night} at the diner";
-        for (int i = 0; i < Shift.JobCount; i++)
-        {
-            ui.ResultCounts[i].text = $"{made[i]}/{goal[i]}";
-            ui.ResultCounts[i].color = made[i] >= goal[i] ? Ui.Green : Ui.Alert;
-        }
-        ui.ResultTotal.text = score.ToString();
-        for (int i = 0; i < 3; i++) ui.Stars[i].color = i < stars ? Ui.Mustard : Ui.PaperShade;
-        int missing = total - done;
-        ui.ResultLine.text = clean ? night == Shift.MaxNight ? "Ten nights. The keys are yours now." : $"{Mathf.CeilToInt(timeLeft)} seconds to spare{(record ? ". New best!" : ".")}"
-            : $"{missing} job{(missing > 1 ? "s" : "")} short of a clean shift.";
-        bool next = night < unlocked;
-        ui.NextObject.SetActive(next);
-        ui.ResultFocus.first = next ? ui.NextObject : ui.Results.Find("RETRY").gameObject;
-        Show(ui.Results);
-        Sfx.Music(0.85f);
-        if (clean) Sfx.Fanfare();
-        else Sfx.Buzzer();
-    }
+    // ---- frame --------------------------------------------------------------------------------------
 
     void Update()
     {
         float dt = Time.deltaTime;
-        ui.Banner.gameObject.SetActive((banner -= dt) > 0f);
+        if ((banner -= dt) <= 0f) ui.Banner(null);
+#if UNITY_EDITOR
+        if (Bot) Drive(dt);
+#endif
         switch (state)
         {
+            case State.Menu: case State.Results: if (Controls.BackPressed && ui.OnBack != null) ui.OnBack(); break;
+            case State.Card: if (Controls.PausePressed) Menu(); break;
+            case State.Paused: if (Controls.PausePressed) Resume(); break;
             case State.Countdown: Countdown(dt); break;
             case State.Floor: case State.Sink: case State.Griddle: Work(dt); break;
-            case State.Paused when Controls.PausePressed: Resume(); break;
-            case State.Card when Controls.PausePressed: OpenMenu(); break;
         }
-#if UNITY_EDITOR
-        var k = UnityEngine.InputSystem.Keyboard.current;
-        if (k != null && k.f5Key.wasPressedThisFrame && state is State.Menu or State.Card)
-        {
-            unlocked = Shift.MaxNight;
-            night = night % Shift.MaxNight + 1;
-            if (state == State.Card) OpenCard();
-            else RefreshMenu();
-        }
-        if (k != null && k.f6Key.wasPressedThisFrame) timeLeft += 60f;
-#endif
+        if (Venue) foreach (var m in Venue.Mice) if (m.gameObject.activeInHierarchy) m.Run(Closest(m.transform.position), state == State.Paused ? 0f : dt);
     }
+
+    Vector3 Closest(Vector3 p) => people.Where(c => c.gameObject.activeSelf).Select(c => c.transform.position).OrderBy(q => (q - p).sqrMagnitude).First();
 
     void Countdown(float dt)
     {
@@ -220,246 +224,227 @@ public class ShiftGame : MonoBehaviour
         int n = Mathf.CeilToInt(countdown);
         if (n != lastTick && n > 0) Sfx.Beep();
         lastTick = n;
-        ui.Count.text = n > 0 ? n.ToString() : "";
+        ui.Count(n > 0 ? n.ToString() : "");
         if (countdown > 0f) return;
         state = State.Floor;
-        crumbs.CanMove = true;
+        foreach (var c in people) c.CanMove = true;
         lastTick = 99;
-        Say("CLEAN UP!");
+        Say(Plan.inspector ? "Mr. Dill is here. Look busy!" : "Clean up!");
         Sfx.Go();
-        Sfx.Music(1f);
+        Sfx.Song(Venue.Card.song, 1f);
     }
 
-    void Say(string text)
+    public void Say(string text)
     {
-        ui.Banner.text = text;
-        banner = 1.6f;
+        ui.Banner(L.T(text));
+        banner = 1.7f;
     }
+
+    public void Shake() => rig.Shake(1f);
+    public int Waiting(Job j) => Venue.Spots.Count(s => s.job == j && !s.source && s.Active) - people.Count(c => c.gameObject.activeSelf && c.Hands == (j == Job.Restock ? Hands.Crate : Hands.Plate));
 
     void Work(float dt)
     {
-        if (Controls.PausePressed)
-        {
-            pausedFrom = state;
-            state = State.Paused;
-            Time.timeScale = 0f;
-            banner = 0f;
-            Show(ui.Pause);
-            return;
-        }
-        timeLeft -= dt;
-        int seconds = Mathf.CeilToInt(timeLeft);
+        if (Controls.PausePressed) { Pause(); return; }
+        left -= dt;
+        int seconds = Mathf.CeilToInt(left);
         if (seconds != lastTick && seconds is <= 10 and > 0)
         {
             Sfx.Tick();
-            if (seconds == 10) Sfx.Music(1.2f);
+            if (seconds == 10) Sfx.Song(Venue.Card.song, 1.18f);
         }
         lastTick = seconds;
 
-        if (state == State.Floor) Floor(dt);
+        if (state == State.Floor) foreach (var w in workers) { if (w.Body.gameObject.activeSelf && state == State.Floor) w.Tick(dt); }
         else if (state == State.Sink) Wash(dt);
         else Cook(dt);
+        if (state is State.Results or State.Card) return;
 
-        if (state is State.Results) return;
-        RefreshHud();
-        if (timeLeft <= 0f)
+        if (Plan.inspector && inspector.Tick(Venue.Spots, dt))
         {
-            timeLeft = 0f;
-            Finish();
+            Save.Me.strikes++;
+            Sfx.Stamp();
+            Say("He wrote that down");
+            if (inspector.Notes >= Inspector.Strikes) { Finish(true); return; }
         }
+        Refresh();
+        if (left <= 0f) { left = 0f; Finish(false); }
     }
 
-    void Floor(float dt)
+    /// Arrows over the dumpster, the pantry and the pass only when somebody can use them.
+    void Guide()
     {
-        if (traffic.Hits(crumbs.transform.position))
-        {
-            Sfx.Horn();
-            Sfx.Thud();
-            rig.Shake(1f);
-            Fx.Dust(crumbs.transform.position + Vector3.up, 24);
-            if (crumbs.HasTrash)
-            {
-                crumbs.SetTrash(false);
-                bagSpot.SetActive(true);
-                Undo(Job.Collect);
-                Say("HIT! THE BAG IS BACK INSIDE");
-            }
-            else Say("LOOK BOTH WAYS!");
-            crumbs.Place(spawn.position);
-        }
+        foreach (var s in Venue.Spots) if (s.source || s.job == Job.TakeOut) s.Point(workers.Any(w => w.Body.gameObject.activeSelf && w.Open(s)));
+    }
 
-        var before = near;
-        near = Nearest();
-        if (before && before != near) before.Held = 0f;
-        if (!near) return;
-        if (near.station)
+    void Refresh()
+    {
+        Guide();
+        ui.Hud(left, made, state == State.Floor || state == State.Countdown ? workers.Where(w => w.Body.gameObject.activeSelf && state == State.Floor).ToArray() : System.Array.Empty<Worker>(),
+            state == State.Sink ? Job.Dishes : state == State.Griddle ? Job.Cook : null, Plan.inspector ? inspector : null);
+        if (state == State.Griddle) ui.Heat(griddle.Needle, griddle.Level);
+    }
+
+    // ---- work ---------------------------------------------------------------------------------------
+
+    public void Enter(Job job, int level)
+    {
+        people[0].CanMove = false;
+        if (job == Job.Dishes)
         {
-            if (!Controls.UsePressed) return;
-            if (near.job == Job.Dishes) EnterSink();
-            else EnterGriddle();
-            return;
-        }
-        crumbs.CanMove = !Controls.UseHeld;
-        if (!Controls.UseHeld)
-        {
-            near.Held = 0f;
-            return;
-        }
-        if (near.Held <= 0f) Fx.Dust(near.transform.position + Vector3.up * 0.5f, 5);
-        near.Held += dt;
-        if (near.Held < Shift.HoldTime(near.job, Level(near.job))) return;
-        crumbs.CanMove = true;
-        var spot = near;
-        if (spot.job == Job.TakeOut)
-        {
-            crumbs.SetTrash(false);
-            spot.Held = 0f;
-            Sfx.Thud();
+            state = State.Sink;
+            rig.Cut(sink.view);
+            sink.Begin(level);
+            Cursor.visible = true;
+            Sfx.Dishes();
         }
         else
         {
-            spot.SetActive(false);
-            if (spot.job == Job.Collect)
-            {
-                bagSpot = spot;
-                crumbs.SetTrash(true);
-                Sfx.Pickup();
-            }
+            state = State.Griddle;
+            rig.Cut(griddle.view);
+            griddle.Begin(level);
+            Sfx.Click();
         }
-        near = null;
-        Complete(spot.job, spot.transform.position + Vector3.up);
-    }
-
-    int Level(Job job) => Shift.Effective(job, card[job], crumbs.HasTrash);
-
-    Spot Nearest()
-    {
-        Spot found = null;
-        float nearest = float.MaxValue;
-        foreach (var s in spots)
-        {
-            bool open = s.job switch
-            {
-                Job.TakeOut => crumbs.HasTrash,
-                Job.Collect => s.Active && !crumbs.HasTrash,
-                _ => s.Active
-            };
-            s.marker.gameObject.SetActive(open);
-            if (!open) continue;
-            Vector3 d = s.transform.position - crumbs.transform.position;
-            d.y = 0f;
-            if (d.magnitude >= Reach) continue;
-            float score = d.magnitude - Vector3.Dot(d.normalized, crumbs.Facing) * 0.7f;
-            if (score >= nearest) continue;
-            nearest = score;
-            found = s;
-        }
-        return found;
-    }
-
-    void EnterSink()
-    {
-        state = State.Sink;
-        crumbs.CanMove = false;
-        rig.Cut(sink.view);
-        sink.Begin(Level(Job.Dishes));
-        Cursor.visible = true;
-        Sfx.Dishes();
-    }
-
-    void EnterGriddle()
-    {
-        state = State.Griddle;
-        crumbs.CanMove = false;
-        rig.Cut(griddle.view);
-        griddle.Begin(Level(Job.Cook));
-        Sfx.Click();
     }
 
     void Leave()
     {
         state = State.Floor;
         banner = 0f;
-        crumbs.CanMove = true;
+        people[0].CanMove = true;
         rig.Cut(null);
         Cursor.visible = false;
     }
 
+    bool Enough(Job j) => made[Plan.Slot(j)] >= Plan.counts[Plan.Slot(j)];
+
     void Wash(float dt)
     {
         if (sink.Tick(dt)) Complete(Job.Dishes, sink.transform.position + Vector3.up * 0.5f);
-        if (state == State.Sink && (Controls.BackPressed || made[(int)Job.Dishes] >= goal[(int)Job.Dishes])) Leave();
+        if (state == State.Sink && (Controls.BackPressed || Enough(Job.Dishes))) Leave();
     }
 
     void Cook(float dt)
     {
-        var outcome = griddle.Tick(dt, Controls.UsePressed || Controls.ClickPressed);
-        if (outcome == GriddleStage.Outcome.Burnt) Say("BURNT! NEW PANCAKE");
-        else if (outcome == GriddleStage.Outcome.Raw) Say("STILL RAW");
-        else if (outcome == GriddleStage.Outcome.Done) Complete(Job.Cook, griddle.transform.position + Vector3.up * 0.5f);
-        if (state == State.Griddle && (Controls.BackPressed || made[(int)Job.Cook] >= goal[(int)Job.Cook])) Leave();
+        var r = griddle.Tick(dt, Controls.Pressed(0) || Controls.ClickPressed);
+        if (r == GriddleStage.Outcome.Burnt) { Save.Me.burnt++; Say("Burnt! New pancake"); }
+        else if (r == GriddleStage.Outcome.Raw) Say("Still raw");
+        else if (r == GriddleStage.Outcome.Flipped) Save.Me.perfectPancakes++;
+        else if (r == GriddleStage.Outcome.Done) { Save.Me.perfectPancakes++; Complete(Job.Cook, griddle.transform.position + Vector3.up * 0.5f); }
+        if (state == State.Griddle && (Controls.BackPressed || Enough(Job.Cook))) Leave();
     }
 
-    void Complete(Job job, Vector3 at)
+    public void Complete(Job job, Vector3 at)
     {
-        made[(int)job]++;
+        int i = Plan.Slot(job);
+        made[i]++;
         done++;
+        Save.Me.done[(int)job]++;
         Fx.Sparkle(at);
         Sfx.Ding();
-        if (made[(int)job] >= goal[(int)job])
-            foreach (var s in spots)
-                if (s.job == job && s.station) s.SetActive(false);
-        if (done < total) return;
-        RefreshHud();
-        Finish();
+        if (made[i] >= Plan.counts[i] && job is Job.Dishes or Job.Cook) foreach (var s in Venue.Spots) if (s.job == job && made[i] >= Plan.counts[i]) s.SetActive(false);
+        if (done < Plan.Total) return;
+        Refresh();
+        if (Mode != Mode.Endless) { Finish(false); return; }
+        score += Nights.Score(done, Plan.Total, 0f);
+        Round++;
+        Plan = Nights.Round(Plan.venue, Round, (uint)seed);
+        Sfx.Fanfare();
+        Punchcard();
     }
 
-    void Undo(Job job)
+    public void Undo(Job job)
     {
-        made[(int)job]--;
+        made[Plan.Slot(job)]--;
         done--;
+        Save.Me.done[(int)job]--;
     }
 
-    void RefreshHud()
+    void Finish(bool failed)
     {
-        int seconds = Mathf.Max(0, Mathf.CeilToInt(timeLeft));
-        ui.Clock.text = $"{seconds / 60}:{seconds % 60:00}";
-        bool late = seconds <= 10;
-        ui.Clock.color = late ? Color.Lerp(Ui.Alert, Ui.Paper, Mathf.PingPong(Time.time * 3f, 0.6f)) : Ui.Paper;
-        ui.ClockFrame.color = late ? Ui.Alert : Ui.Cyan;
-        bool floor = state == State.Floor;
-        for (int i = 0; i < Shift.JobCount; i++)
+        state = State.Results;
+        foreach (var c in people) c.CanMove = false;
+        rig.Cut(null);
+        Cursor.visible = true;
+        var me = Save.Me;
+        bool clean = done >= Plan.Total;
+        int stars = failed ? 0 : Nights.Stars(done, Plan.Total), total = Mode == Mode.Endless ? score + done * 100 : Nights.Score(done, Plan.Total, left), was = me.Stars;
+        bool record = false;
+        me.shifts++;
+        if (!me.played.Contains(Hero)) me.played.Add(Hero);
+        if (Together) me.together++;
+        if (clean) { me.clean++; me.fastest = Mathf.Max(me.fastest, Mathf.CeilToInt(left)); }
+        if (Plan.inspector && !failed && stars > 0) me.inspections++;
+        switch (Mode)
         {
-            bool active = floor ? near && (int)near.job == i : state == State.Sink ? i == (int)Job.Dishes : state == State.Griddle && i == (int)Job.Cook;
-            ui.Tickets[i].Show(made[i], goal[i], active);
+            case Mode.Story:
+                record = total > me.best[Plan.step];
+                me.best[Plan.step] = Mathf.Max(total, me.best[Plan.step]);
+                me.stars[Plan.step] = Mathf.Max(stars, me.stars[Plan.step]);
+                break;
+            case Mode.Endless:
+                record = total > me.endlessBest;
+                me.endlessBest = Mathf.Max(total, me.endlessBest);
+                me.endlessRounds = Mathf.Max(me.endlessRounds, Round);
+                stars = Mathf.Min(3, Round / 2);
+                break;
+            case Mode.Daily:
+                if (me.dailyDay != Today) { me.dailyDay = Today; me.dailyBest = 0; me.dailies++; }
+                record = total > me.dailyBest;
+                me.dailyBest = Mathf.Max(total, me.dailyBest);
+                break;
         }
-        ui.CarryNote.SetActive(floor && crumbs.HasTrash);
-        ui.SinkHint.SetActive(state == State.Sink);
-        ui.CookHint.SetActive(state == State.Griddle);
-        if (state == State.Griddle) ui.SetHeat(griddle.Needle, griddle.Level);
-
-        bool prompt = floor && near;
-        ui.Prompt.gameObject.SetActive(prompt);
-        if (!prompt) return;
-        ui.PromptText.text = near.job switch
-        {
-            Job.Collect => "Hold: tie up bag",
-            Job.TakeOut => "Hold: throw it in",
-            Job.Tidy => "Hold: clear table",
-            Job.Dishes => "Wash dishes",
-            _ => "Cook pancakes"
-        };
-        ui.Ring.fillAmount = near.station ? 0f : near.Held / Shift.HoldTime(near.job, Level(near.job));
-        Vector3 screen = Camera.main.WorldToScreenPoint(near.transform.position + Vector3.up * 2.9f);
-        ui.Prompt.position = new Vector3(screen.x, screen.y, 0f);
+        int tips = me.Tips(total, stars);
+        me.Earn(tips);
+        var fresh = Heroes.All.Where(h => h.Stars > was && h.Stars <= me.Stars).ToArray();
+        var feats = Feats.Check(me);
+        Save.Write();
+        Sfx.Song(Venue.Card.song, 0.85f);
+        if (clean || Mode == Mode.Endless && record) Sfx.Fanfare(); else Sfx.Buzzer();
+        ui.Results(new Screens.Receipt { failed = failed, clean = clean, stars = stars, total = total, tips = tips, record = record, left = left, made = (int[])made.Clone(), heroes = fresh, feats = feats.ToArray() });
     }
 
-    static void Quit()
+    public void Quit()
     {
+        Save.Write();
 #if UNITY_EDITOR
         UnityEditor.EditorApplication.isPlaying = false;
 #else
         Application.Quit();
 #endif
     }
+
+#if UNITY_EDITOR
+    // ---- shortcuts for testing ------------------------------------------------------------------------
+
+    public bool Bot { get; set; }
+    float wait;
+
+    public void TestNight(int step) => Story(step / 6, step % 6);
+    public void TestStars(int n) { for (int i = 0; i < 30; i++) Save.Me.stars[i] = n; Save.Me.tips = 900; }
+    public void TestTime(float t) => left = t;
+    public void TestPage(string p) => ui.Test(p);
+    public void TestPut(float x, float z) => people[0].Place(new Vector3(x, 0f, z));
+    public void TestPhoto(bool on) => ui.Photo(on);
+    public void TestTogether(bool on) => Together = on;
+    public string TestState() => $"{state} {done}/{(Plan == null ? 0 : Plan.Total)} left {left:0} round {Round} near {workers[0].Near} hands {people[0].Hands}";
+
+    /// Goes to each job and does it, slowly and without looking at the traffic.
+    void Drive(float dt)
+    {
+        if (state == State.Card) { if ((wait += dt) > 1f) { wait = 0f; Nights.Best(Plan, Save.Me.Points, 1f, Save.Card); Punch(); } return; }
+        if (state is State.Sink or State.Griddle) { if ((wait += dt) > 1.2f) { wait = 0f; var j = state == State.Sink ? Job.Dishes : Job.Cook; Complete(j, Vector3.zero); if (state is State.Sink or State.Griddle && Enough(j)) Leave(); } return; }
+        if (state != State.Floor) return;
+        var w = workers[0];
+        var at = w.Body.transform.position;
+        Spot goal = Venue.Spots.Where(w.Open).OrderBy(s => (s.transform.position - at).sqrMagnitude + (s.job == Job.TakeOut ? -500f : s.source ? 60f : 0f)).FirstOrDefault();
+        if (!goal) return;
+        var d = goal.transform.position - at;
+        d.y = 0f;
+        if (d.magnitude > 1f) { w.Body.Place(at + d.normalized * Mathf.Min(d.magnitude, 5f * dt)); return; }
+        if ((wait += dt) < 0.8f) return;
+        wait = 0f;
+        w.Force(goal);
+    }
+#endif
 }

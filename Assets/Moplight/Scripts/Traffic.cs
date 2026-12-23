@@ -3,6 +3,8 @@ using UnityEngine;
 public class Traffic : MonoBehaviour
 {
     public Transform[] cars;
+    public float length = 1.85f;
+    public float Pace { get; set; } = 1f;
     public float[] lanes;
     public float edge = 19f, minSpeed = 6f, maxSpeed = 9.5f;
 
@@ -41,7 +43,7 @@ public class Traffic : MonoBehaviour
         for (int i = 0; i < running; i++)
         {
             if ((waits[i] -= Time.deltaTime) > 0f) continue;
-            cars[i].position += cars[i].right * (speeds[i] * Time.deltaTime);
+            cars[i].position += cars[i].right * (speeds[i] * Pace * Time.deltaTime);
             if (Mathf.Abs(cars[i].position.x) > edge + 0.5f) Launch(i);
         }
     }
@@ -52,7 +54,7 @@ public class Traffic : MonoBehaviour
         {
             if (!c.gameObject.activeSelf) continue;
             Vector3 d = p - c.position;
-            if (Mathf.Abs(d.x) < 1.85f && Mathf.Abs(d.z) < 0.8f) return true;
+            if (Mathf.Abs(d.x) < length && Mathf.Abs(d.z) < 0.8f) return true;
         }
         return false;
     }

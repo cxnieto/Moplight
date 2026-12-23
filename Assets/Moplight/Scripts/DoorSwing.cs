@@ -9,6 +9,7 @@ public class DoorSwing : MonoBehaviour
 
     void Update()
     {
+        if (!target) { var c = FindAnyObjectByType<Crumbs>(); if (!c) return; target = c.transform; }
         Vector3 to = target.position - transform.parent.position;
         bool near = to.sqrMagnitude < range * range;
         if (near && Mathf.Abs(angle) < 2f) side = to.z > 0f ? 1f : -1f;

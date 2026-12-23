@@ -1,70 +1,68 @@
 using UnityEngine;
 
-[RequireComponent(typeof(CharacterController))]
+public enum Hands { None, Bag, Crate, Plate }
+
+/// The body of whoever is on shift: walks, carries things over the head and slips on what nobody mopped.
+[RequireComponent(typeof(CharacterController), typeof(Doll))]
 public class Crumbs : MonoBehaviour
 {
-    const int FrameW = 48, FrameH = 56, Columns = 5;
+    [SerializeField] float speed = 6.4f;
+    [SerializeField, Tooltip("Bag, crate, plate")] GameObject[] loads;
 
-    public float speed = 6.4f;
-    public Texture2D sheet;
-    public SpriteRenderer sprite;
-    public Transform bag;
+    CharacterController body;
+    Vector3 velocity, slide;
+    float slip;
 
+    public Doll Doll { get; private set; }
+    public int Player { get; set; }
     public bool CanMove { get; set; }
-    public bool HasTrash { get; private set; }
-    public Vector3 Facing { get; private set; } = Vector3.back;
-
-    CharacterController controller;
-    Sprite[,] frames;
-    Vector3 velocity;
-    float walk;
-    int row;
+    public float Pace { get; set; } = 1f;
+    public float Slow { get; set; } = 1f;
+    public Hands Hands { get; private set; }
+    public bool Slipping => slip > 0f;
+    public Vector3 Facing => Doll.Facing;
+    public float Speed => velocity.magnitude;
 
     void Awake()
     {
-        controller = GetComponent<CharacterController>();
-        int rows = sheet.height / FrameH;
-        frames = new Sprite[rows, Columns];
-        for (int r = 0; r < rows; r++)
-            for (int c = 0; c < Columns; c++)
-                frames[r, c] = Sprite.Create(sheet, new Rect(c * FrameW, sheet.height - (r + 1) * FrameH, FrameW, FrameH), new Vector2(0.5f, 0.04f), 32f);
-        SetTrash(false);
+        body = GetComponent<CharacterController>();
+        Doll = GetComponent<Doll>();
+        Take(Hands.None);
     }
 
-    public void Place(Vector3 position)
+    public void Place(Vector3 at)
     {
-        controller.enabled = false;
-        transform.position = position;
-        controller.enabled = true;
+        body.enabled = false;
+        transform.position = at;
+        body.enabled = true;
         velocity = Vector3.zero;
-        row = 0;
+        slip = 0f;
+        Doll.Turn();
     }
 
-    public void SetTrash(bool carrying)
+    public void Take(Hands what)
     {
-        HasTrash = carrying;
-        bag.gameObject.SetActive(carrying);
+        Hands = what;
+        for (int i = 0; i < loads.Length; i++) loads[i].SetActive((int)what == i + 1);
+    }
+
+    public void Slip(float seconds)
+    {
+        if (seconds <= 0f) return;
+        slip = seconds;
+        slide = velocity.normalized * 7.5f;
     }
 
     void Update()
     {
-        Vector2 input = CanMove ? Controls.Move() : Vector2.zero;
-        Vector3 wish = new Vector3(input.x, 0f, input.y) * (HasTrash ? speed * 0.5f : speed);
-        velocity = Vector3.MoveTowards(velocity, wish, Time.deltaTime * 55f);
-        controller.Move((velocity + Vector3.down * 3f) * Time.deltaTime);
-
-        float pace = velocity.magnitude;
-        if (pace > 0.2f)
+        if ((slip -= Time.deltaTime) > 0f) velocity = slide * Mathf.Clamp01(slip * 2f + 0.3f);
+        else
         {
-            Facing = velocity / pace;
-            row = Mathf.Abs(velocity.x) > Mathf.Abs(velocity.z) ? 2 : velocity.z > 0f ? 1 : 0;
-            sprite.flipX = row == 2 && velocity.x < 0f;
-            float before = walk;
-            walk += Time.deltaTime * pace * 1.5f;
-            if ((int)(before * 0.5f) != (int)(walk * 0.5f)) Sfx.Step();
+            Vector2 m = CanMove ? Controls.Move(Player) : Vector2.zero;
+            velocity = Vector3.MoveTowards(velocity, new Vector3(m.x, 0f, m.y) * (speed * Pace * Slow), Time.deltaTime * 55f);
         }
-        int column = pace > 0.2f ? 1 + (int)walk % 4 : 0;
-        sprite.sprite = frames[row + (HasTrash ? 3 : 0), column];
-        bag.localPosition = new Vector3(0f, (1.42f + (column is 2 or 4 ? 0.04f : 0f)) * sprite.transform.localScale.y, 0f);
+        body.Move((velocity + Vector3.down * 3f) * Time.deltaTime);
+        if (Doll.Walk(velocity, Hands != Hands.None, slip > 0f ? Mathf.Sin(slip * 30f) * 16f : 0f)) Sfx.Step();
+        foreach (var l in loads) l.transform.localPosition = new Vector3(0f, (1.42f + Doll.Bob) * Doll.Stretch, 0f);
     }
 }

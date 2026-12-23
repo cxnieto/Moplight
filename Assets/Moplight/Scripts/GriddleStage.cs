@@ -1,3 +1,4 @@
+using Mop.Core;
 using UnityEngine;
 
 public class GriddleStage : MonoBehaviour
@@ -53,7 +54,7 @@ public class GriddleStage : MonoBehaviour
             return Outcome.Done;
         }
 
-        Needle += dt / Shift.NeedleTime;
+        Needle += dt / Jobs.NeedleTime;
         pancake.localPosition = new Vector3(Mathf.Sin(Time.time * 50f) * wobble * 0.06f, Rest, 0f);
         if ((smoke -= dt) <= 0f)
         {
@@ -63,16 +64,16 @@ public class GriddleStage : MonoBehaviour
         if (Needle >= 1f) return Burn();
         if (!press) return Outcome.None;
         lift = 1f;
-        if (Shift.IsGolden(Needle, Level))
+        if (Jobs.IsGolden(Needle, Level))
         {
             side++;
             flip = 1f;
-            serving = side >= Shift.SidesPerPancake;
+            serving = side >= Jobs.SidesPerPancake;
             Sfx.Flip();
             Fx.Sparkle(transform.position + Vector3.up * 0.5f, 8);
             return Outcome.None;
         }
-        if (Shift.IsBurnt(Needle, Level)) return Burn();
+        if (Jobs.IsBurnt(Needle, Level)) return Burn();
         wobble = 1f;
         Sfx.Tick();
         return Outcome.Raw;

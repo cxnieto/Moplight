@@ -5,6 +5,7 @@ using UnityEngine.UI;
 public class PushButton : Button
 {
     [System.NonSerialized] public Text label;
+    public float Grow { get; set; } = 1.05f;
     Image border;
     Color rest;
     bool lit;
@@ -52,6 +53,6 @@ public class PushButton : Button
     {
         if (!border) return;
         border.color = lit && IsInteractable() ? Ui.Mustard : rest;
-        transform.localScale = Vector3.one * Mathf.Lerp(transform.localScale.x, lit ? 1.05f : 1f, Time.unscaledDeltaTime * 16f);
+        transform.localScale = Vector3.one * Mathf.Lerp(transform.localScale.x, lit ? Grow : 1f, Time.unscaledDeltaTime * 16f);
     }
 }

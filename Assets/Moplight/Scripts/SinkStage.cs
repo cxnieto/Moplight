@@ -1,3 +1,4 @@
+using Mop.Core;
 using UnityEngine;
 
 public class SinkStage : MonoBehaviour
@@ -10,7 +11,7 @@ public class SinkStage : MonoBehaviour
 
     Camera cam;
     Sprite[] shapes;
-    readonly float[] rubbed = new float[Shift.GrimePerPlate];
+    readonly float[] rubbed = new float[Jobs.GrimePerPlate];
     int scrubs;
     float slide, squeak;
     Vector3 at, lastMouse;
@@ -35,7 +36,7 @@ public class SinkStage : MonoBehaviour
 
     public void Begin(int level)
     {
-        scrubs = Shift.Scrubs(level);
+        scrubs = Jobs.Scrubs(level);
         NewPlate();
         at = new Vector3(0.9f, 0f, -0.9f);
         lastMouse = Controls.Pointer;
@@ -80,11 +81,11 @@ public class SinkStage : MonoBehaviour
             float t = (transform.position.y + Surface - ray.origin.y) / ray.direction.y;
             at = ray.GetPoint(t) - transform.position;
         }
-        Vector2 stick = Controls.Move();
+        Vector2 stick = Controls.Move(0);
         at += new Vector3(stick.x, 0f, stick.y) * (6f * dt);
         at.y = 0f;
         at = Vector3.ClampMagnitude(at, Rim);
-        bool pressing = Controls.ClickHeld || Controls.UseHeld;
+        bool pressing = Controls.ClickHeld || Controls.Held(0);
         sponge.localPosition = Vector3.Lerp(sponge.localPosition, at + Vector3.up * (pressing ? Surface : Surface + 0.25f), 1f - Mathf.Exp(-dt * 30f));
 
         float moved = Mathf.Min(0.5f, (at - before).magnitude);

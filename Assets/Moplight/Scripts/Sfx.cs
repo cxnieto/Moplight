@@ -4,18 +4,17 @@ public static class Sfx
 {
     const int Rate = 44100;
     static AudioSource source, music;
-    static AudioClip squeak, pickup, dishes, thud, ding, fanfare, tick, beep, go, buzzer, click, step, flip, horn, stamp;
-    static float volume = 1f;
-
+    static AudioClip squeak, pickup, dishes, thud, ding, fanfare, tick, beep, go, buzzer, click, step, flip, horn, stamp, slip, eek;
     public static float Volume
     {
-        get => volume;
-        set
-        {
-            volume = Mathf.Clamp01(value);
-            AudioListener.volume = volume;
-            PlayerPrefs.SetFloat("Moplight.Volume", volume);
-        }
+        get => PlayerPrefs.GetFloat("Moplight.Volume", 0.8f);
+        set { PlayerPrefs.SetFloat("Moplight.Volume", value); source.volume = value; }
+    }
+
+    public static float Music
+    {
+        get => PlayerPrefs.GetFloat("Moplight.Music", 0.6f);
+        set { PlayerPrefs.SetFloat("Moplight.Music", value); music.volume = value * 0.7f; }
     }
 
     static float Tone(float t, float f) => Mathf.Sin(t * Mathf.PI * 2f * f);
@@ -27,8 +26,7 @@ public static class Sfx
         Object.DontDestroyOnLoad(holder);
         source = holder.AddComponent<AudioSource>();
         source.playOnAwake = false;
-        volume = PlayerPrefs.GetFloat("Moplight.Volume", 0.8f);
-        AudioListener.volume = volume;
+        source.volume = Volume;
         var rng = new System.Random(3);
         float Noise() => (float)rng.NextDouble() * 2f - 1f;
 
@@ -53,46 +51,22 @@ public static class Sfx
         flip = Make(0.3f, (t, k) => (Tone(t, Mathf.Lerp(300f, 1100f, k)) * 0.6f + Noise() * 0.25f) * Mathf.Sin(k * Mathf.PI) * 0.2f);
         horn = Make(0.5f, (t, k) => (Mathf.Sign(Tone(t, 392f)) + Mathf.Sign(Tone(t, 494f))) * Mathf.Min(1f, (1f - k) * 6f) * 0.09f);
         stamp = Make(0.16f, (t, k) => (Tone(t, Mathf.Lerp(180f, 70f, k)) + Noise() * 0.4f * Mathf.Exp(-k * 14f)) * Mathf.Exp(-k * 6f) * 0.4f);
+        slip = Make(0.4f, (t, k) => Tone(t, Mathf.Lerp(900f, 260f, k * k)) * Mathf.Sin(k * Mathf.PI) * 0.16f);
+        eek = Make(0.22f, (t, k) => Tone(t, 2300f + 700f * Mathf.Sin(k * 9f)) * Mathf.Sin(k * Mathf.PI) * 0.1f);
         music = holder.AddComponent<AudioSource>();
-        music.clip = Diner();
         music.loop = true;
-        music.volume = 0.5f;
+        music.volume = Music * 0.7f;
         click = Make(0.05f, (t, k) => Tone(t, 1400f) * (1f - k) * 0.15f);
     }
 
-    static AudioClip Diner()
-    {
-        const float beat = 60f / 132f;
-        int[] roots = { 0, 0, 5, 0, 7, 5, 0, 7 };
-        int[] walk = { 0, 4, 7, 9 };
-        var rng = new System.Random(11);
-        int n = (int)(roots.Length * 4 * beat * Rate);
-        var data = new float[n];
-        float Note(int semis, float octave) => octave * Mathf.Pow(2f, semis / 12f);
-        for (int i = 0; i < n; i++)
-        {
-            float t = i / (float)Rate, b = t / beat;
-            int bar = (int)(b / 4f) % roots.Length, inBar = (int)b % 4;
-            float k = b - (int)b;
-            float bass = Note(roots[bar] + walk[inBar], 98f);
-            float v = (Tone(t, bass) + 0.4f * Tone(t, bass * 2f)) * Mathf.Exp(-k * 3f) * 0.2f;
-            float swing = k < 0.66f ? -1f : (k - 0.66f) / 0.34f;
-            if (swing >= 0f)
-                foreach (int c in new[] { 4, 7, 10 }) v += Tone(t, Note(roots[bar] + c, 392f)) * Mathf.Exp(-swing * 4f) * 0.035f;
-            float hat = inBar % 2 == 1 ? k : swing >= 0f ? swing : 1f;
-            v += ((float)rng.NextDouble() * 2f - 1f) * Mathf.Exp(-hat * 22f) * 0.035f;
-            data[i] = v;
-        }
-        var clip = AudioClip.Create("diner", n, 1, Rate, false);
-        clip.SetData(data, 0);
-        return clip;
-    }
-
-    public static void Music(float pitch)
+    /// Changes the record; the same one only changes speed.
+    public static void Song(AudioClip clip, float pitch)
     {
         Ensure();
         music.pitch = pitch;
-        if (!music.isPlaying) music.Play();
+        if (music.clip == clip && music.isPlaying) return;
+        music.clip = clip;
+        music.Play();
     }
 
     static AudioClip Make(float seconds, System.Func<float, float, float> f)
@@ -128,4 +102,6 @@ public static class Sfx
     public static void Flip() { Ensure(); Play(flip, 0.05f); }
     public static void Horn() { Ensure(); Play(horn, 0.05f); }
     public static void Stamp() { Ensure(); Play(stamp, 0.05f); }
+    public static void Slip() { Ensure(); Play(slip, 0.05f); }
+    public static void Eek() { Ensure(); Play(eek, 0.1f); }
 }

@@ -31,11 +31,9 @@ public class Ui
         Root = (RectTransform)go.transform;
     }
 
-    public static Sprite Load(string path)
-    {
-        var tex = Resources.Load<Texture2D>(path);
-        return Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), Middle);
-    }
+    static readonly System.Collections.Generic.Dictionary<Texture2D, Sprite> sprites = new();
+    public static Sprite Load(string path) => Of(Resources.Load<Texture2D>(path));
+    public static Sprite Of(Texture2D tex) => sprites.TryGetValue(tex, out var s) && s ? s : sprites[tex] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), Middle);
 
     public RectTransform Box(Transform parent, string name, Vector2 anchor, Vector2 at, Vector2 size)
     {
@@ -92,7 +90,7 @@ public class Ui
     public Text Label(Transform parent, string text, int size, Vector2 anchor, Vector2 at, Color color, bool title = true, TextAnchor align = TextAnchor.UpperLeft, float width = 900f)
     {
         var label = Box(parent, "Label", anchor, at, new Vector2(width, size * 1.3f)).gameObject.AddComponent<Text>();
-        label.text = text;
+        label.text = L.T(text);
         label.font = title ? display : body;
         label.fontSize = size;
         label.color = color;
@@ -103,13 +101,50 @@ public class Ui
         return label;
     }
 
-    public PushButton Button(Transform parent, string text, Vector2 anchor, Vector2 at, Color fill, Color textColor, UnityAction action, float width = 400f)
+    /// One line that shrinks when the words are longer in the other language.
+    public Text Fit(Transform parent, string text, int size, Vector2 anchor, Vector2 at, Color color, float width, TextAnchor align = TextAnchor.MiddleCenter, bool title = true)
     {
-        var root = Block(parent, anchor, at, new Vector2(width, 92f), fill, fill == Night ? SteelDark : Ink, 5f, 9f);
+        var label = Label(parent, text, size, anchor, at, color, title, align, width);
+        label.resizeTextForBestFit = true;
+        label.resizeTextMaxSize = size;
+        label.resizeTextMinSize = 16;
+        label.horizontalOverflow = HorizontalWrapMode.Wrap;
+        label.verticalOverflow = VerticalWrapMode.Truncate;
+        return label;
+    }
+
+    /// Several lines inside a box.
+    public Text Lines(Transform parent, string text, int size, Vector2 anchor, Vector2 at, Color color, Vector2 box, TextAnchor align = TextAnchor.UpperLeft)
+    {
+        var label = Label(parent, text, size, anchor, at, color, false, align, box.x);
+        label.rectTransform.sizeDelta = box;
+        label.horizontalOverflow = HorizontalWrapMode.Wrap;
+        label.resizeTextForBestFit = true;
+        label.resizeTextMaxSize = size;
+        label.resizeTextMinSize = 14;
+        label.verticalOverflow = VerticalWrapMode.Truncate;
+        return label;
+    }
+
+    /// A panel that can be pressed; the caller draws on it.
+    public PushButton Tile(Transform parent, Vector2 anchor, Vector2 at, Vector2 size, Color fill, Color border, UnityAction action)
+    {
+        var root = Block(parent, anchor, at, size, fill, border, 6f, 9f);
+        var button = root.gameObject.AddComponent<PushButton>();
+        button.Set(root.GetChild(1).GetComponent<Image>(), root.GetChild(2).GetComponent<Image>());
+        button.Grow = 1.025f;
+        button.onClick.AddListener(Sfx.Click);
+        button.onClick.AddListener(action);
+        return button;
+    }
+
+    public PushButton Button(Transform parent, string text, Vector2 anchor, Vector2 at, Color fill, Color textColor, UnityAction action, float width = 400f, float height = 92f)
+    {
+        var root = Block(parent, anchor, at, new Vector2(width, height), fill, fill == Night ? SteelDark : Ink, 5f, 9f);
         root.name = text;
         var button = root.gameObject.AddComponent<PushButton>();
         button.Set(root.GetChild(1).GetComponent<Image>(), root.GetChild(2).GetComponent<Image>());
-        button.label = Label(root, text, 44, Middle, new Vector2(0f, -1f), textColor, true, TextAnchor.MiddleCenter, width);
+        button.label = Fit(root, text, (int)(height * 0.48f), Middle, new Vector2(0f, -1f), textColor, width - 36f);
         button.onClick.AddListener(Sfx.Click);
         button.onClick.AddListener(action);
         return button;
@@ -117,6 +152,7 @@ public class Ui
 
     public RectTransform KeyHint(Transform parent, string key, string action, Vector2 anchor, Vector2 at)
     {
+        (key, action) = (L.T(key), L.T(action));
         float cap = 26f + key.Length * 17f, total = cap + 18f + action.Length * 14f;
         var root = Box(parent, "Key hint", anchor, at, new Vector2(total, 56f));
         Fill(root, TopLeft, new Vector2(-8f, -8f), new Vector2(total + 28f, 72f), new Color(Ink.r, Ink.g, Ink.b, 0.85f));
