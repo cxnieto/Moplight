@@ -2,6 +2,8 @@
 
 You're Crumbs, a bun with a mop. You get 60 seconds to leave a place spotless before the shift ends.
 
+[**Download for Windows**](https://github.com/cxnieto/Moplight/releases/latest): unzip it and open the game, there is nothing to install.
+
 ![The diner](Docs/diner.jpg)
 
 Before clocking in you share ten points between tonight's five jobs. Put them where you're slow. There are twelve jobs in total, from tying bags and flipping pancakes to rewiring fuse boxes and chasing mice, and every night brings a different five.
