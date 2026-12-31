@@ -3,18 +3,20 @@ using UnityEngine;
 public static class Sfx
 {
     const int Rate = 44100;
-    static AudioSource source, music;
+    static readonly AudioSource[] voices = new AudioSource[8];
+    static AudioSource source, music, last;
+    static int voice;
     static AudioClip squeak, pickup, dishes, thud, ding, fanfare, tick, beep, go, buzzer, click, step, flip, horn, stamp, slip, eek;
     public static float Volume
     {
         get => PlayerPrefs.GetFloat("Moplight.Volume", 0.8f);
-        set { PlayerPrefs.SetFloat("Moplight.Volume", value); source.volume = value; }
+        set { PlayerPrefs.SetFloat("Moplight.Volume", value); foreach (var v in voices) v.volume = value; }
     }
 
     public static float Music
     {
         get => PlayerPrefs.GetFloat("Moplight.Music", 0.6f);
-        set { PlayerPrefs.SetFloat("Moplight.Music", value); music.volume = value * 0.7f; }
+        set => PlayerPrefs.SetFloat("Moplight.Music", value);
     }
 
     static float Tone(float t, float f) => Mathf.Sin(t * Mathf.PI * 2f * f);
@@ -24,9 +26,14 @@ public static class Sfx
         if (source) return;
         var holder = new GameObject("Sfx");
         Object.DontDestroyOnLoad(holder);
-        source = holder.AddComponent<AudioSource>();
-        source.playOnAwake = false;
-        source.volume = Volume;
+        for (int i = 0; i < voices.Length; i++)
+        {
+            voices[i] = holder.AddComponent<AudioSource>();
+            voices[i].playOnAwake = false;
+            voices[i].volume = Volume;
+        }
+        source = voices[0];
+        holder.AddComponent<Ticker>().tick = Turn;
         var rng = new System.Random(3);
         float Noise() => (float)rng.NextDouble() * 2f - 1f;
 
@@ -54,8 +61,9 @@ public static class Sfx
         slip = Make(0.4f, (t, k) => Tone(t, Mathf.Lerp(900f, 260f, k * k)) * Mathf.Sin(k * Mathf.PI) * 0.16f);
         eek = Make(0.22f, (t, k) => Tone(t, 2300f + 700f * Mathf.Sin(k * 9f)) * Mathf.Sin(k * Mathf.PI) * 0.1f);
         music = holder.AddComponent<AudioSource>();
-        music.loop = true;
-        music.volume = Music * 0.7f;
+        last = holder.AddComponent<AudioSource>();
+        music.loop = last.loop = true;
+        music.playOnAwake = last.playOnAwake = false;
         click = Make(0.05f, (t, k) => Tone(t, 1400f) * (1f - k) * 0.15f);
     }
 
@@ -63,10 +71,22 @@ public static class Sfx
     public static void Song(AudioClip clip, float pitch)
     {
         Ensure();
-        music.pitch = pitch;
-        if (music.clip == clip && music.isPlaying) return;
+        if (music.clip == clip && music.isPlaying) { music.pitch = pitch; return; }
+        (last, music) = (music, last);
         music.clip = clip;
+        music.pitch = pitch;
+        music.volume = 0f;
         music.Play();
+    }
+
+    /// One record goes out while the other comes in, and both go down on a break.
+    static void Turn()
+    {
+        float d = Time.unscaledDeltaTime * 0.9f;
+        music.volume = Mathf.MoveTowards(music.volume, Music * 0.7f * (Time.timeScale > 0f ? 1f : 0.4f), d);
+        if (!last.isPlaying) return;
+        last.volume = Mathf.MoveTowards(last.volume, 0f, d);
+        if (last.volume <= 0f) last.Stop();
     }
 
     static AudioClip Make(float seconds, System.Func<float, float, float> f)
@@ -82,6 +102,8 @@ public static class Sfx
     static void Play(AudioClip clip, float jitter = 0f)
     {
         Ensure();
+        // each sound on its own voice, so that a squeak does not bend a bell
+        source = voices[voice = (voice + 1) % voices.Length];
         source.pitch = 1f + Random.Range(-jitter, jitter);
         source.PlayOneShot(clip);
     }

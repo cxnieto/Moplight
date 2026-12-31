@@ -5,6 +5,32 @@ using UnityEngine.InputSystem;
 public static class Controls
 {
     public static bool Together { get; set; }
+    /// The gamepad was the last thing touched by whoever can use it, so the signs name its buttons.
+    public static bool OnPad { get; private set; }
+    /// The gamepad in use was unplugged or ran out of battery a moment ago.
+    public static bool Lost { get; private set; }
+    static float buzz;
+
+    public static void Tick()
+    {
+        var g = Gamepad.current;
+        Lost = OnPad && g == null;
+        bool keys = Keyboard.current is { } k && (Together ? k.enterKey.isPressed || k.rightCtrlKey.isPressed || k.upArrowKey.isPressed || k.downArrowKey.isPressed || k.leftArrowKey.isPressed || k.rightArrowKey.isPressed : k.anyKey.wasPressedThisFrame || ClickPressed);
+        if (Lost || keys) OnPad = false;
+        else if (g != null && (g.leftStick.ReadValue().sqrMagnitude > 0.25f || g.dpad.ReadValue() != Vector2.zero || g.buttonSouth.isPressed || g.buttonEast.isPressed || g.startButton.isPressed)) OnPad = true;
+        if (buzz > 0f && (buzz -= Time.unscaledDeltaTime) <= 0f) g?.ResetHaptics();
+    }
+
+    public static bool Buzzes { get => PlayerPrefs.GetInt("Moplight.Buzz", 1) == 1; set => PlayerPrefs.SetInt("Moplight.Buzz", value ? 1 : 0); }
+
+    public static void Buzz(float low, float high, float seconds)
+    {
+        if (!Buzzes || !OnPad || Gamepad.current == null) return;
+        Gamepad.current.SetMotorSpeeds(low, high);
+        buzz = seconds;
+    }
+
+    public static void Still() { buzz = 0f; Gamepad.current?.ResetHaptics(); }
 
     static bool First(int p) => !Together || p == 0;
     static bool Second(int p) => !Together || p == 1;
@@ -29,7 +55,7 @@ public static class Controls
         Keyboard.current is { } k && (First(p) && (k.eKey.isPressed || k.spaceKey.isPressed) || Second(p) && Together && (k.enterKey.isPressed || k.rightCtrlKey.isPressed))
         || Second(p) && Gamepad.current is { } g && g.buttonSouth.isPressed;
 
-    public static string Key(int p) => p == 0 ? "E" : "Enter";
+    public static string Key(int p) => OnPad && Second(p) ? "A" : p == 0 ? "E" : "Enter";
     public static bool ClickPressed => Mouse.current is { } m && m.leftButton.wasPressedThisFrame;
     public static bool ClickHeld => Mouse.current is { } m && m.leftButton.isPressed;
     public static bool PausePressed => Keyboard.current is { } k && k.escapeKey.wasPressedThisFrame || Gamepad.current is { } p && p.startButton.wasPressedThisFrame;

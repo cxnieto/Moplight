@@ -11,7 +11,7 @@ public enum Mode { Story, Endless, Daily }
 /// Runs a shift from the time card to the receipt.
 public class ShiftGame : MonoBehaviour
 {
-    enum State { Loading, Menu, Card, Countdown, Floor, Sink, Griddle, Paused, Results }
+    enum State { Loading, Menu, Card, Countdown, Floor, Sink, Griddle, Closing, Paused, Results }
 
     [SerializeField] Catalog catalog;
     [SerializeField] Crumbs[] people;
@@ -24,8 +24,9 @@ public class ShiftGame : MonoBehaviour
     Screens ui;
     Worker[] workers;
     readonly int[] made = new int[5];
-    float left, countdown, banner;
-    int lastTick, done, score, seed, wins;
+    float left, countdown, banner, closing;
+    int lastTick, done, score, seed, dayOf;
+    bool shut;
     string dailyHero;
 
     public Catalog Catalog => catalog;
@@ -47,6 +48,7 @@ public class ShiftGame : MonoBehaviour
         Time.timeScale = 1f;
         catalog.Use();
         Sfx.Init();
+        Save.Pace();
         workers = people.Select((c, i) => { c.Player = i; return new Worker(this, c); }).ToArray();
         if (!FindAnyObjectByType<EventSystem>()) new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
         ui = new Screens(this, new Ui());
@@ -101,7 +103,7 @@ public class ShiftGame : MonoBehaviour
             people[i].Doll.Wear(catalog.Sheet(who));
             people[i].Place(working ? Venue.Spawn(i) : new Vector3(1.2f, 0f, -0.4f));
             people[i].Take(Hands.None);
-            people[i].CanMove = false;
+            people[i].CanMove = people[i].Cheer = false;
             people[i].Pace = Save.Me.Speed;
             workers[i].Reset();
         }
@@ -127,7 +129,9 @@ public class ShiftGame : MonoBehaviour
     {
         Mode = Mode.Daily;
         Together = false;
-        Go(Nights.Daily(Today, out dailyHero));
+        // the shift belongs to the day it started, also when it ends after midnight
+        dayOf = Today;
+        Go(Nights.Daily(dayOf, out dailyHero));
     }
 
     public void Again() { if (Mode == Mode.Endless) Endless(Plan.venue); else Go(Plan); }
@@ -163,6 +167,9 @@ public class ShiftGame : MonoBehaviour
         ui.Card();
     }
 
+    /// Going home between two rounds of the night shift still writes the score down.
+    public void Home() { Time.timeScale = 1f; if (Mode == Mode.Endless && Round > 0) Close(false); else Menu(); }
+
     public void Punch()
     {
         Save.Write();
@@ -185,8 +192,14 @@ public class ShiftGame : MonoBehaviour
         state = State.Paused;
         Time.timeScale = 0f;
         Cursor.visible = true;
+        Controls.Still();
         ui.Pause();
     }
+
+    /// Nobody loses a shift because somebody called.
+    void OnApplicationFocus(bool on) { if (!on && !Application.isEditor && Working) Pause(); }
+    void OnApplicationQuit() { Controls.Still(); Save.Write(); }
+    bool Working => state is State.Countdown or State.Floor or State.Sink or State.Griddle;
 
     public void Resume()
     {
@@ -201,6 +214,8 @@ public class ShiftGame : MonoBehaviour
     void Update()
     {
         float dt = Time.deltaTime;
+        Controls.Tick();
+        if (Working && (Controls.Lost || state == State.Countdown && Controls.PausePressed)) { Pause(); return; }
         if ((banner -= dt) <= 0f) ui.Banner(null);
 #if UNITY_EDITOR
         if (Bot) Drive(dt);
@@ -208,8 +223,9 @@ public class ShiftGame : MonoBehaviour
         switch (state)
         {
             case State.Menu: case State.Results: if (Controls.BackPressed && ui.OnBack != null) ui.OnBack(); break;
-            case State.Card: if (Controls.PausePressed) Menu(); break;
-            case State.Paused: if (Controls.PausePressed) Resume(); break;
+            case State.Card: if (Controls.PausePressed) Home(); break;
+            case State.Paused: if (Controls.BackPressed && ui.OnBack != null) ui.OnBack(); else if (Controls.PausePressed) Resume(); break;
+            case State.Closing: if ((closing -= dt) <= 0f) Close(shut); break;
             case State.Countdown: Countdown(dt); break;
             case State.Floor: case State.Sink: case State.Griddle: Work(dt); break;
         }
@@ -258,7 +274,7 @@ public class ShiftGame : MonoBehaviour
         if (state == State.Floor) foreach (var w in workers) { if (w.Body.gameObject.activeSelf && state == State.Floor) w.Tick(dt); }
         else if (state == State.Sink) Wash(dt);
         else Cook(dt);
-        if (state is State.Results or State.Card) return;
+        if (state is State.Closing or State.Results or State.Card) return;
 
         if (Plan.inspector && inspector.Tick(Venue.Spots, dt))
         {
@@ -342,6 +358,8 @@ public class ShiftGame : MonoBehaviour
         Save.Me.done[(int)job]++;
         Fx.Sparkle(at);
         Sfx.Ding();
+        ui.Points(at, 100);
+        Controls.Buzz(0.1f, 0.35f, 0.12f);
         if (made[i] >= Plan.counts[i] && job is Job.Dishes or Job.Cook) foreach (var s in Venue.Spots) if (s.job == job && made[i] >= Plan.counts[i]) s.SetActive(false);
         if (done < Plan.Total) return;
         Refresh();
@@ -360,12 +378,30 @@ public class ShiftGame : MonoBehaviour
         Save.Me.done[(int)job]--;
     }
 
+    /// The last look at the place before the receipt.
     void Finish(bool failed)
     {
+        bool clean = done >= Plan.Total && !failed;
+        (state, closing, shut) = (State.Closing, clean ? 1.6f : 1.1f, failed);
+        foreach (var c in people)
+        {
+            c.CanMove = false;
+            c.Cheer = clean;
+            if (clean) { c.Take(Hands.None); Fx.Sparkle(c.transform.position + Vector3.up * 1.4f, 40); }
+        }
+        rig.Cut(null);
+        Refresh();
+        if (clean) Sfx.Fanfare(); else Sfx.Buzzer();
+        Say(failed ? "SHUT DOWN" : clean ? "SPOTLESS!" : "Time's up!");
+    }
+
+    void Close(bool failed)
+    {
         state = State.Results;
-        foreach (var c in people) c.CanMove = false;
+        foreach (var c in people) c.CanMove = c.Cheer = false;
         rig.Cut(null);
         Cursor.visible = true;
+        Controls.Still();
         var me = Save.Me;
         bool clean = done >= Plan.Total;
         int stars = failed ? 0 : Nights.Stars(done, Plan.Total), total = Mode == Mode.Endless ? score + done * 100 : Nights.Score(done, Plan.Total, left), was = me.Stars;
@@ -389,7 +425,7 @@ public class ShiftGame : MonoBehaviour
                 stars = Mathf.Min(3, Round / 2);
                 break;
             case Mode.Daily:
-                if (me.dailyDay != Today) { me.dailyDay = Today; me.dailyBest = 0; me.dailies++; }
+                if (me.dailyDay != dayOf) { me.dailyDay = dayOf; me.dailyBest = 0; me.dailies++; }
                 record = total > me.dailyBest;
                 me.dailyBest = Mathf.Max(total, me.dailyBest);
                 break;
@@ -400,7 +436,7 @@ public class ShiftGame : MonoBehaviour
         var feats = Feats.Check(me);
         Save.Write();
         Sfx.Song(Venue.Card.song, 0.85f);
-        if (clean || Mode == Mode.Endless && record) Sfx.Fanfare(); else Sfx.Buzzer();
+        if (Mode == Mode.Endless && record) Sfx.Fanfare();
         ui.Results(new Screens.Receipt { failed = failed, clean = clean, stars = stars, total = total, tips = tips, record = record, left = left, made = (int[])made.Clone(), heroes = fresh, feats = feats.ToArray() });
     }
 

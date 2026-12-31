@@ -150,6 +150,7 @@ public class Worker
             d.y = 0f;
             if (d.sqrMagnitude > 0.22f) continue;
             Body.Slip(0.85f * Save.Me.Slip);
+            Controls.Buzz(0.2f, 0.5f, 0.25f);
             Save.Me.slips++;
             s.Held = 0.06f;
             Sfx.Slip();
@@ -164,6 +165,7 @@ public class Worker
         Sfx.Horn();
         Sfx.Thud();
         game.Shake();
+        Controls.Buzz(0.9f, 0.6f, 0.4f);
         Fx.Dust(Body.transform.position + Vector3.up, 24);
         if (Body.Hands == Hands.Bag)
         {

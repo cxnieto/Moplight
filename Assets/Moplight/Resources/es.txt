@@ -227,3 +227,6 @@ Look both ways = Mira a los lados
 Get hit 20 times = Recibe 20 golpes
 Staff photo = Foto de personal
 Finish a shift with everybody = Termina un turno con cada uno
+Time's up! = ¡Se acabó el tiempo!
+Gamepad vibration = Vibración del mando
+Follow the screen (VSync) = Seguir a la pantalla (VSync)

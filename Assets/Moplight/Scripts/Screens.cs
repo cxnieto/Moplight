@@ -27,7 +27,8 @@ public class Screens
     GameObject sinkHint, cookHint, watch;
     Image[] strikes;
     int venue;
-    bool sure;
+    bool sure, retold, onPad;
+    string open;
 
     public Action OnBack { get; private set; }
 
@@ -46,13 +47,24 @@ public class Screens
 
     static void Drop(ref RectTransform r) { if (r) { r.gameObject.SetActive(false); Object.Destroy(r.gameObject); } r = null; }
 
+    /// A page drawn again, with another place or another answer in it, does not come in again.
     RectTransform Open(string name, Action back)
     {
-        Drop(ref page);
+        bool again = open == name;
+        open = name;
         Drop(ref over);
         OnBack = back;
-        page = ui.Screen(name);
+        // on a break the page goes over the shift, which is still there
+        if (Time.timeScale <= 0f) { Come(over = ui.Screen(name), again); return over; }
+        Drop(ref page);
+        Come(page = ui.Screen(name), again);
         return page;
+    }
+
+    static void Come(RectTransform p, bool again)
+    {
+        p.gameObject.AddComponent<CanvasGroup>();
+        if (!again) p.gameObject.AddComponent<PageIn>();
     }
 
     void Focus(RectTransform on, Component first) => on.gameObject.AddComponent<MenuFocus>().Look(first.gameObject);
@@ -285,15 +297,16 @@ public class Screens
 
     void Options(int keep)
     {
-        var desk = Desk("OPTIONS", Title);
+        bool waiting = Time.timeScale <= 0f;
+        var desk = Desk("OPTIONS", waiting ? Pause : Title);
         PushButton first = null;
         int n = 0;
         void Row(string text, string value, Action go)
         {
             int k = n++;
-            var t = ui.Tile(desk, Ui.Top, new Vector2(0f, 156f + k * 108f), new Vector2(1000f, 80f), Ui.Paper, Ui.Ink, () => { if (k != 6) sure = false; go(); Options(k); });
-            ui.Label(t.transform, text, 38, Ui.TopLeft, new Vector2(30f, 15f), Ui.Ink);
-            ui.Label(t.transform, value, 38, Ui.TopRight, new Vector2(-30f, 15f), Ui.Pink, true, TextAnchor.UpperRight, 400f);
+            var t = ui.Tile(desk, Ui.Top, new Vector2(0f, 150f + k * 90f), new Vector2(1000f, 68f), Ui.Paper, Ui.Ink, () => { if (k != 8) sure = false; go(); Options(k); });
+            ui.Label(t.transform, text, 34, Ui.TopLeft, new Vector2(30f, 12f), Ui.Ink);
+            ui.Label(t.transform, value, 34, Ui.TopRight, new Vector2(-30f, 12f), Ui.Pink, true, TextAnchor.UpperRight, 400f);
             if (k == keep) first = t;
         }
         static float Turn(float v) => v >= 0.99f ? 0f : Mathf.Round(v * 5f + 1f) / 5f;
@@ -301,12 +314,14 @@ public class Screens
         static void Flip(string key, int normal) => PlayerPrefs.SetInt("Moplight." + key, Is(key, normal) ? 0 : 1);
         Row("Music", $"{Sfx.Music * 100f:0}%", () => Sfx.Music = Turn(Sfx.Music));
         Row("Sound", $"{Sfx.Volume * 100f:0}%", () => Sfx.Volume = Turn(Sfx.Volume));
-        Row("Language", L.Spanish ? "Español" : "English", () => L.Spanish = !L.Spanish);
+        Row("Language", L.Spanish ? "Español" : "English", () => { L.Spanish = !L.Spanish; retold = waiting; });
         Row("Camera shake", Is("Shake", 1) ? "On" : "Off", () => Flip("Shake", 1));
+        Row("Gamepad vibration", Controls.Buzzes ? "On" : "Off", () => Controls.Buzzes = !Controls.Buzzes);
         Row("Relaxed clock: 25 more seconds", Is("Calm", 0) ? "On" : "Off", () => Flip("Calm", 0));
         Row("Full screen", Screen.fullScreen ? "On" : "Off", () => Screen.fullScreen = !Screen.fullScreen);
-        Row("Erase progress", sure ? "Sure?" : " ", () => { if (sure) { Save.Clear(); sure = false; } else sure = true; });
-        Focus(page, first);
+        Row("Follow the screen (VSync)", Save.Sync ? "On" : "Off", () => Save.Sync = !Save.Sync);
+        if (!waiting) Row("Erase progress", sure ? "Sure?" : " ", () => { if (sure) { Save.Clear(); sure = false; } else sure = true; });
+        Focus(waiting ? over : page, first);
     }
 
     // ---- time card ----------------------------------------------------------------------------------
@@ -349,7 +364,7 @@ public class Screens
         var punch = ui.Button(desk, "PUNCH IN", Ui.TopLeft, new Vector2(1335f, 566f), Ui.Pink, Color.white, game.Punch, 490f, 110f);
         ui.Button(desk, "SHARE FOR ME", Ui.TopLeft, new Vector2(1335f, 716f), Ui.Cyan, Ui.Ink, () => { Nights.Best(plan, Me.Points, 1f, card); Paint(); }, 490f, 78f);
         ui.Button(desk, "CLEAR CARD", Ui.TopLeft, new Vector2(1335f, 824f), Ui.Night, Ui.Paper, () => { foreach (var j in plan.jobs) card.Set(plan, j, 0, Me.Points); Paint(); }, 490f, 78f);
-        ui.Button(desk, "MENU", Ui.TopLeft, new Vector2(1335f, 932f), Ui.Night, Ui.Paper, game.Menu, 490f, 78f);
+        ui.Button(desk, "MENU", Ui.TopLeft, new Vector2(1335f, 932f), Ui.Night, Ui.Paper, game.Home, 490f, 78f);
         Paint();
         Focus(p, punch);
     }
@@ -400,7 +415,7 @@ public class Screens
         Drop(ref page);
         Drop(ref over);
         Drop(ref hud);
-        OnBack = null;
+        (OnBack, open) = (null, null);
         hud = ui.Screen("HUD");
         ui.Fill(hud, Ui.TopLeft, new Vector2(-20f, 34f), new Vector2(1400f, 22f), Ui.Steel, false);
         tickets = new Ticket[5];
@@ -425,12 +440,23 @@ public class Screens
         }
         eye = Ring(hud, 70f);
         eye.color = Ui.Alert;
+        Signs();
+        veil.SetAsLastSibling();
+    }
 
+    /// What names a key, written again when somebody changes between the keyboard and the gamepad.
+    void Signs()
+    {
+        if (bubbles != null) foreach (var b in bubbles) if (b.root) Object.Destroy(b.root.gameObject);
+        if (sinkHint) Object.Destroy(sinkHint);
+        if (cookHint) Object.Destroy(cookHint);
+        onPad = Controls.OnPad;
+        bool pad = onPad && !game.Together;
         bubbles = new Bubble[2];
         for (int i = 0; i < 2; i++) bubbles[i] = MakeBubble(i);
 
-        sinkHint = Hint("Sink hints", ("Click", "Hold and rub the stains off", -250f), ("Q", "Leave the sink", 350f));
-        cookHint = Hint("Cook hints", ("Space", "Flip on golden", -210f), ("Q", "Leave the griddle", 250f));
+        sinkHint = Hint("Sink hints", (pad ? "A" : "Click", "Hold and rub the stains off", -250f), (pad ? "B" : "Q", "Leave the sink", 350f));
+        cookHint = Hint("Cook hints", (pad ? "A" : "Space", "Flip on golden", -210f), (pad ? "B" : "Q", "Leave the griddle", 250f));
         var bar = ui.Block(cookHint.transform, Ui.Bottom, new Vector2(0f, -160f), new Vector2(BarWidth + 16f, 66f), Ui.Ink, Ui.Paper, 6f, 6f);
         var strip = ui.Box(bar, "Strip", Ui.Middle, Vector2.zero, new Vector2(BarWidth, 50f));
         ui.Fill(strip, Ui.TopLeft, Vector2.zero, new Vector2(BarWidth, 50f), Ui.Steel, false);
@@ -438,7 +464,16 @@ public class Screens
         golden = ui.Fill(strip, Ui.TopLeft, Vector2.zero, new Vector2(100f, 50f), Ui.Green, false).rectTransform;
         needle = ui.Fill(strip, Ui.TopLeft, new Vector2(0f, -16f), new Vector2(20f, 82f), Ui.Ink, false).rectTransform;
         ui.Fill(needle, Ui.Middle, Vector2.zero, new Vector2(12f, 74f), Ui.Mustard, false);
-        veil.SetAsLastSibling();
+    }
+
+    public void Points(Vector3 at, int points)
+    {
+        if (!hud) return;
+        var label = ui.Label(hud, "+" + points, 56, Vector2.zero, Vector2.zero, Ui.Mustard, true, TextAnchor.MiddleCenter, 300f);
+        label.rectTransform.pivot = Ui.Middle;
+        Shade(label);
+        var p = label.gameObject.AddComponent<Pop>();
+        (p.from, p.label) = (at, label);
     }
 
     GameObject Hint(string name, params (string key, string text, float x)[] keys)
@@ -529,6 +564,7 @@ public class Screens
     public void Hud(float left, int[] made, Worker[] workers, Job? stage, Inspector inspector)
     {
         if (!hud) return;
+        if (onPad != Controls.OnPad) Signs();
         int seconds = Mathf.CeilToInt(Mathf.Max(0f, left));
         clock.text = $"{seconds / 60}:{seconds % 60:00}";
         bool late = seconds <= 10;
@@ -566,17 +602,24 @@ public class Screens
 
     public void Pause()
     {
-        Drop(ref over);
-        over = ui.Screen("Pause");
+        Open("Pause", game.Resume);
         ui.Dim(over, 0.75f);
-        ui.Label(over, "ON BREAK", 120, Ui.Middle, new Vector2(0f, -230f), Ui.Paper, true, TextAnchor.MiddleCenter);
-        var resume = ui.Button(over, "BACK TO WORK", Ui.Middle, new Vector2(0f, -60f), Ui.Pink, Color.white, game.Resume, 460f);
-        ui.Button(over, "RESTART", Ui.Middle, new Vector2(0f, 70f), Ui.Cyan, Ui.Ink, game.Again, 460f);
-        ui.Button(over, "MENU", Ui.Middle, new Vector2(0f, 200f), Ui.Night, Ui.Paper, game.Menu, 460f);
+        ui.Label(over, "ON BREAK", 120, Ui.Middle, new Vector2(0f, -290f), Ui.Paper, true, TextAnchor.MiddleCenter);
+        var resume = ui.Button(over, "BACK TO WORK", Ui.Middle, new Vector2(0f, -120f), Ui.Pink, Color.white, game.Resume, 460f);
+        ui.Button(over, "RESTART", Ui.Middle, new Vector2(0f, 6f), Ui.Cyan, Ui.Ink, game.Again, 460f);
+        ui.Button(over, "OPTIONS", Ui.Middle, new Vector2(0f, 132f), Ui.Mustard, Ui.Ink, Options, 460f);
+        ui.Button(over, "MENU", Ui.Middle, new Vector2(0f, 258f), Ui.Night, Ui.Paper, game.Home, 460f);
         Focus(over, resume);
     }
 
-    public void Close() => Drop(ref over);
+    public void Close()
+    {
+        Drop(ref over);
+        (OnBack, open) = (null, null);
+        PlayerPrefs.Save();
+        if (retold) StartHud();
+        retold = false;
+    }
 
     public void Results(Receipt r)
     {
@@ -597,7 +640,17 @@ public class Screens
         ui.Label(paper, r.total.ToString(), 46, Ui.TopRight, new Vector2(-80f, 520f), Ui.Ink, true, TextAnchor.UpperRight, 400f);
         ui.Label(paper, "Tips", 36, Ui.TopLeft, new Vector2(80f, 586f), Ui.Ink);
         ui.Label(paper, "$" + r.tips, 36, Ui.TopRight, new Vector2(-80f, 586f), Ui.Green, true, TextAnchor.UpperRight, 400f);
-        Stars(paper, r.stars, Ui.Top, new Vector2(0f, 652f), 132f);
+        // the stars are stamped one by one
+        Stars(paper, 0, Ui.Top, new Vector2(0f, 652f), 132f);
+        for (int i = 0; i < r.stars; i++)
+        {
+            var star = ui.Picture(paper, Ui.Load("UI/star_flat"), Ui.Top, new Vector2((i - 1) * 132f * 1.08f, 652f + 13.2f), Vector2.one * 132f * 0.8f);
+            star.color = Ui.Mustard;
+            star.rectTransform.pivot = Ui.Middle;
+            star.rectTransform.anchoredPosition += new Vector2(0f, -52.8f);
+            var d = star.gameObject.AddComponent<Stamp>();
+            (d.after, d.landed) = (0.35f + i * 0.3f, Sfx.Stamp);
+        }
         string line = r.failed ? L.T("Mr. Dill wrote down four messes.") : r.record ? L.T("New best!") : r.clean ? L.F("{0} seconds to spare", Mathf.CeilToInt(r.left)) : L.T("Three stars when every ticket is done");
         ui.Fit(paper, line, 30, Ui.Top, new Vector2(0f, 804f), Ui.Ink, 740f, TextAnchor.MiddleCenter, false);
         string news = string.Join("\n", r.heroes.Select(h => L.F("{0} joins the crew", L.T(h.Name))).Concat(r.feats.Take(3).Select(f => L.F("Trophy: {0}", L.T(f.Name)))));

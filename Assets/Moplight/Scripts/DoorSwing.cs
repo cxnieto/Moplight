@@ -9,8 +9,10 @@ public class DoorSwing : MonoBehaviour
 
     void Update()
     {
-        if (!target) { var c = FindAnyObjectByType<Crumbs>(); if (!c) return; target = c.transform; }
-        Vector3 to = target.position - transform.parent.position;
+        // it opens for whoever is closest, and there can be two on shift
+        Vector3 to = Vector3.positiveInfinity;
+        if (target) to = target.position - transform.parent.position;
+        else foreach (var c in Crumbs.Here) { var d = c.transform.position - transform.parent.position; if (!(d.sqrMagnitude >= to.sqrMagnitude)) to = d; }
         bool near = to.sqrMagnitude < range * range;
         if (near && Mathf.Abs(angle) < 2f) side = to.z > 0f ? 1f : -1f;
         float goal = near ? 100f * side : 0f;

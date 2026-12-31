@@ -50,6 +50,7 @@ public class Ui
         var rect = Box(Root, name, Middle, Vector2.zero, Vector2.zero);
         rect.anchorMin = Vector2.zero;
         rect.anchorMax = Vector2.one;
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
         return rect;
     }
 

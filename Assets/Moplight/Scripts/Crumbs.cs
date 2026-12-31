@@ -9,6 +9,11 @@ public class Crumbs : MonoBehaviour
     [SerializeField] float speed = 6.4f;
     [SerializeField, Tooltip("Bag, crate, plate")] GameObject[] loads;
 
+    /// Everybody on shift.
+    public static readonly System.Collections.Generic.List<Crumbs> Here = new();
+    void OnEnable() => Here.Add(this);
+    void OnDisable() => Here.Remove(this);
+
     CharacterController body;
     Vector3 velocity, slide;
     float slip;
@@ -18,6 +23,8 @@ public class Crumbs : MonoBehaviour
     public bool CanMove { get; set; }
     public float Pace { get; set; } = 1f;
     public float Slow { get; set; } = 1f;
+    /// Hands in the air when the place is spotless.
+    public bool Cheer { get; set; }
     public Hands Hands { get; private set; }
     public bool Slipping => slip > 0f;
     public Vector3 Facing => Doll.Facing;
@@ -62,7 +69,11 @@ public class Crumbs : MonoBehaviour
             velocity = Vector3.MoveTowards(velocity, new Vector3(m.x, 0f, m.y) * (speed * Pace * Slow), Time.deltaTime * 55f);
         }
         body.Move((velocity + Vector3.down * 3f) * Time.deltaTime);
-        if (Doll.Walk(velocity, Hands != Hands.None, slip > 0f ? Mathf.Sin(slip * 30f) * 16f : 0f)) Sfx.Step();
+        if (Doll.Walk(velocity, Hands != Hands.None || Cheer, slip > 0f ? Mathf.Sin(slip * 30f) * 16f : Cheer ? Mathf.Sin(Time.time * 13f + Player) * 9f : 0f))
+        {
+            Sfx.Step();
+            if (velocity.magnitude > 4f) Fx.Dust(transform.position + Vector3.up * 0.12f - velocity * 0.05f, 2);
+        }
         foreach (var l in loads) l.transform.localPosition = new Vector3(0f, (1.42f + Doll.Bob) * Doll.Stretch, 0f);
     }
 }
